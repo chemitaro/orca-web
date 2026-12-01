@@ -25,8 +25,8 @@ design: {
 		text: """
 			- `READ_METHODS` に `'agentSession.options'` を足す。
 			- 新しい `createChatOptionsReader({ rpc })` の `read(sessionId)` が `rpc.call('agentSession.options', { sessionId }, { timeoutMs: 2000 })` を送り、応答から決めた項目だけを拾う純粋な解き方 `parseChatOptions(result)` を通す：
-			  `{ current: { model: string | null, effort: string | null, fastMode: boolean | null }, catalog: { id, label, efforts: { value, label }[] }[] }`。
-			  `current.model` の空文字は null。`fastMode` は真偽だけ（Orca の文字の `'false'` も偽にしない。真偽でなければ null）。`models[]` の id が空の項目（Model not reported）は捨てる。ほかの項目（reportedThreadGoal、compactInstructions、conversationCommands、contextUsage など）は拾わない。
+			  `{ current: { model: string | null, effort: string | null, fastMode: boolean | null } }`。
+			  `current.model`・`current.effort` は空でない文字ならそのまま（中身を調べない）、ほかは null。`fastMode` は真偽だけ（真偽でなければ null）。`current` がない・物でないときは invalid。ほかの項目（models、reportedThreadGoal、compactInstructions、conversationCommands、contextUsage など）は拾わない。
 			  結果は `{ ok: true, data } | { ok: false, error: 'failed' | 'invalid' | 'unavailable' }`（method not found は unavailable）。
 			"""
 		satisfies: ["R-01", "R-06", "F-01"]
@@ -34,11 +34,11 @@ design: {
 	"D-02": {
 		title: "ポーリングでの読みとキャッシュ（`src/state/poller.ts`、`src/state/chat-options-cache.ts`）"
 		text: """
-			- 新しい `ChatOptionsCache`（時計を注入）：セッションごとに `{ fetchedAt, result, lastOk, readWhileDone }` を持つ。`due(sessions: { sessionId, chatState }[], now)` が読む必要のあるセッションを返す：初めて見たもの、chatState が done 以外で前回から 30 秒、done で done になってから一度も読んでいないもの（done の間は2度目を読まない）。返すのは `MAX_CHAT_OPTIONS_READS_PER_CYCLE = 20` まで（初めてのものを先に、残りは fetchedAt の古い順）。`record(sessionId, result, now, chatState)` は失敗のとき lastOk を残す。`retain(sessionIds)` が今ないセッションを忘れる。unavailable を受けたら 5 分は due を空にする。
+			- 新しい `ChatOptionsCache`（時計を注入）：セッションごとに `{ fetchedAt, result, lastOk, readWhileDone }` を持つ。`due(sessions: { sessionId, chatState }[], now)` が読む必要のあるセッションを返す：初めて見たもの、chatState が done 以外で前回から 30 秒、done で done になってから一度も読んでいないもの（done の間は2度目を読まない）。返すのは `MAX_CHAT_OPTIONS_READS_PER_CYCLE = 20` まで（初めてのものを先に、残りは fetchedAt の古い順）。`record(sessionId, result, now, chatState)` は失敗のとき lastOk を残す。失敗も fetchedAt を進める（30 秒の間隔と古い順の並びに使う）が、done の1回の読み（readWhileDone）は成功のときだけ立てる。だから失敗したセッションは 30 秒後にまた due になり、毎周は読まない。「初めて見たもの」は fetchedAt のないものだけ。`retain(sessionIds)` が今ないセッションを忘れる。unavailable を受けたら 5 分は due を空にする。
 			- ポーラーは tabs を読み終えた後（fast の組の中）、今あるタブの構造化 Chat のセッションを due に渡し、同時 4 で読み、記録してから状態の文書を組む。読みの失敗は tabs の結果を変えない。
 			- 新しい取得元 `chatOptions` を `SourceName`・`SOURCE_NAMES` に足し、鮮度（fetchedAt・lastSuccessAt・stale・error）を今の取得元と同じ形で `sources` に出す。毎周（読むものがなくても）fetchedAt を記録し、その周の読みに失敗がなければ lastSuccessAt も記録する（workerLaunch と同じ）。error はその周の最初の失敗。
 			- 文書全体の `stale` は `chatOptions` を除いた取得元で決める（`normalize.ts` に `DOCUMENT_STALE_SOURCES` を置く）。ポーラーの接続の判定（fast の組の全取得元が失敗したら unreachable）にも `chatOptions` を入れない。こうして、options の誤りは表示の値が欠けるだけに留まり、頂点の一覧・要約・受け箱の stale と通知は変わらない。
-			- 正規化には `chatOptions: Map<sessionId, { current, ok, missing }>` と、全セッションの表示名の表を合わせた `ModelCatalog`（id → { label, efforts: value → label }。同じ id は最後に読めた label）を渡す。
+			- 正規化には `chatOptions: Map<sessionId, { current, ok, missing }>` を渡す。
 			"""
 		satisfies: ["R-01", "R-06", "F-01"]
 	}
@@ -54,13 +54,14 @@ design: {
 	"D-04": {
 		title: "表示用の値の1か所（`src/state/model-display.ts`）"
 		text: """
-			純粋な関数 `modelDisplay(model: ReadingFact, effort: ReadingFact, fastMode: boolean | null, catalog: ModelCatalog): ModelDisplay`。
-			`ModelDisplay = { model: string | null, effort: string | null, modelId: string | null, effortValue: string | null, heavy: boolean, fast: boolean | null, basis: 'current' | 'launch' | 'observed' | null }`。
-			- model：catalog に id があれば label、なければ id。effort：そのモデルの efforts に value があれば label、なければ catalog の全モデルの同じ value の label（一つに決まるときだけ）、なければ value。
-			- heavy：effortValue が `xhigh`・`max`、または fast が真。`HEAVY_EFFORTS` を1か所に置く。
-			- basis：model の代表（なければ effort の代表）の meaning から。
+			純粋な関数 `modelDisplay(model: ReadingFact, effort: ReadingFact, fastMode: boolean | null): ModelDisplay`。
+			`ModelDisplay = { model: string | null, effort: string | null, fast: boolean | null, basis: 'current' | 'launch' | 'observed' | null }`。
+			- model・effort：それぞれの ReadingFact の代表の value をそのまま（変換しない）。
+			- fast：引数のまま。
+			- basis：model の代表（なければ effort の代表）の meaning から（current-selection → current、launch-* → launch、last-observed → observed）。
+			- モデル名・推論レベルの値の一覧、変換の表、値ごとの分岐を持たない。
 			"""
-		satisfies: ["R-02", "F-02"]
+		satisfies: ["R-02"]
 	}
 	"D-05": {
 		title: "頂点の一覧の文書（`src/apex/build.ts`、`src/apex/team.ts`、`src/apex/model.ts`）"
@@ -74,9 +75,9 @@ design: {
 	"D-06": {
 		title: "共有の札（`web/embed/model-chip.js`、`web/embed/model-chip.css`）"
 		text: """
-			- 純粋な関数 `modelChipView(display)`：`{ text, title, tone }` を返す。text は `Opus 5.5 · Medium`、effort だけないとき `Opus 5.5 · 推論不明`、モデルだけないとき `モデル不明 · High`、両方ないか display が null のとき `モデル不明`。fast なら text の後ろに ` · Fast`。tone は heavy なら `heavy`、両方ないとき `unknown`、ほかは `normal`。title は出どころ（basis が current `今の設定`、launch `起動の値`、observed `最後に観測した値`、null `Orca から読めない`）と id・値（例 `今の設定：claude-opus-5-5 / medium`）。
+			- 純粋な関数 `modelChipView(display)`：`{ text, title, tone }` を返す。text は `<model> · <effort>`（値のまま。例 `claude-opus-5-5 · medium`）、effort だけないとき `<model> · 推論不明`、モデルだけないとき `モデル不明 · <effort>`、両方ないか display が null のとき `モデル不明`。fast が真なら text の後ろに ` · fast`。tone は両方ないとき `unknown`、ほかは `normal`。値の中身で分岐しない。title は出どころ（basis が current `今の設定`、launch `起動の値`、observed `最後に観測した値`、null `Orca から読めない`）と値（例 `今の設定：claude-opus-5-5 / medium`）。
 			- DOM `modelChip(doc, display, extraTitle?)`：`span.model-chip.model-chip--<tone>` を textContent で作り、title を付ける。`white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%`。
-			- CSS は SpecDock の変数（`--ds-*`・`--sd-*`）を先に使い、heavy は警告の色（今の `apex-mark--waiting` と同じ系統の色の変数）、unknown は薄い色。
+			- CSS は SpecDock の変数（`--ds-*`・`--sd-*`）を先に使い、unknown は薄い色。
 			- `agent-dom.js`（`/embed/agent`）と `apexes-dom.js`・`apexes-team-dom.js` がこの1つを使う。札を出すかは行の組み立てが決め、`modelChip` は渡された display を描くだけ（null は `モデル不明`）。`/embed/agent.html` と `apexes.html` は `model-chip.css` を読む。`app.ts` の静的な配りの表（`STATIC_FILES`）に2つのファイルを足す（読み取りの CORS は付けない）。
 			"""
 		satisfies: ["R-03", "R-04", "R-05", "F-03"]
@@ -103,15 +104,15 @@ design: {
 	}
 	"D-09": {
 		title: "説明（AGENTS.md）"
-		text:  "`src/orca/` の項に `read-chat-options.ts` と READ_METHODS の追加、`src/state/` の項に `chat-options-cache.ts`・`model-display.ts`、`src/apex/` の項に model、web の項に `model-chip.js` の共有の札と2行の節を足す。"
+		text:  "`src/orca/` の項に `read-chat-options.ts` と READ_METHODS の追加、`src/state/` の項に `chat-options-cache.ts`・`model-display.ts`（値を変換しない）、`src/apex/` の項に model、web の項に `model-chip.js` の共有の札と2行の節を足す。"
 		satisfies: ["R-01", "R-02", "R-03", "R-05", "R-06"]
 	}
 }
 
 rejected: [
 	"`agentSession.history` の submissions から読む：ページの範囲の中の送信だけで、`limit: 1` では出ない。切り替えの後も追えない。",
-	"`agentSession.modelCatalog` で表示名を得る：workspace の読み・取得の要求を Orca に出させるので使わない。options の `models[]` で足りる。",
-	"画面（web）で id から名前を推し量る（`claude-opus-5-5`→`Opus 5.5` の書き換えの規則）：Orca の label と食い違いうる。表にないものは id のまま出す。",
+	"表示名への変換（Orca の `models[].label`・`efforts[].label` の引き、`agentSession.modelCatalog`、id の書き換えの規則）：利用者の決定（2026-12-01）で持たない。新しいモデル・推論レベルのたびに直す必要が出るため。",
+	"重い設定（xhigh・max など）の判定と色分け：値の一覧を持つことになり、新しい推論レベルで直す必要が出るので持たない（利用者の方針、2026-12-01）。",
 	"頂点の行を1行に詰める：題名・札・経過が入りきらない。利用者が2行を許した。",
 	"`/api/state` を画面が読んで model を組む：頂点の一覧の文書に持たせれば、指揮の画面は今の読み（`/api/apexes`）のままで済む。",
 ]

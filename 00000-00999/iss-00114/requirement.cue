@@ -16,6 +16,7 @@ purpose: """
 
 background: """
 	利用者の依頼（2026-12-01、Claude Code の会話）：指揮の画面はどのエージェントがどう活動しているか一覧で見られて良いが、アイコンで企業は分かってもモデルと推論レベルが分からない。例えば「Opus 5.5 の Medium」「Gemini 4 Neon の High」のように出してほしい。行が増えるのは許す（1行に収めにくいので、1つのエージェントを2行にしてよい）。チャットの画面（`/embed/agent`）にも必ず出す。理由：トークンがやたら速く減ることがあり、過剰に高度なモデル・推論レベルが選ばれている場合がありうるので、画面で気づきたい。
+	利用者の追加の決定（2026-12-01、同じ会話、仕様の合格の後）：名前は変換せず、Orca が出した内部の値（モデルの id と推論レベルの値）をそのまま並べる。取得できないときは取得できなかったと分かればよく、誤りで止めない。
 	タスク担当の調べ（2026-12-01、読むだけ。詳細は artifacts/20261201t000948z-research-orca-model-effort-sources.md）：
 	- `/api/state` は既に model・effort を `ReadingFact` で持つが、値があるのは主に worker の起動の値（146 中 57）。構造化 Chat（統括の多く）は取得元がない（no-source）。
 	- Orca の読む RPC `agentSession.options`（`{ sessionId }`）が、構造化 Chat（claude・antigravity・codex）の今のモデル・推論レベル・fast mode を数ミリ秒で返す（表示名の表 `models[].label` もあるが、利用者の決定で使わない）。止まったセッションでも読める。
@@ -132,7 +133,7 @@ requirements: {
 failures: {
 	"F-01": {
 		title: "agentSession.options が失敗・時間切れ・知らない形のとき"
-		text:  "そのセッションは前に読めた値を使い続け、一度も読めていなければ model・effort を missing `source-failed`（形が違えば `invalid-value`）にする。失敗した読みは「読んだ」に数えず、次の周でまた読む対象にする（done のセッションも）。ほかのセッションとタブの読みは続ける。Orca に RPC がない（method not found）ときは取得元を `source-unavailable` にし、5 分は呼ばない。"
+		text:  "そのセッションは前に読めた値を使い続け、一度も読めていなければ model・effort を missing `source-failed`（形が違えば `invalid-value`）にする。失敗した読みは、done の1回の読みには数えないが、30 秒の間隔には数える（失敗したセッションは 30 秒後にまた読む。done のセッションも、成功するまで 30 秒ごと）。ほかのセッションとタブの読みは続ける。Orca に RPC がない（method not found）ときは取得元を `source-unavailable` にし、5 分は呼ばない。"
 	}
 	"F-03": {
 		title: "狭い幅"

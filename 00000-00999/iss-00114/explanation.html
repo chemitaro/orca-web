@@ -10,7 +10,7 @@
 <script type="text/markdown" id="ds-source">
 ---
 title: モデル名と推論レベルを指揮の画面に出す
-lead: 指揮の画面とチャットの画面で、各エージェントのモデル（例 Opus 5.5）と推論レベル（例 Medium）がいつも見え、重い設定が目立つようにする仕組みを説明します。
+lead: 指揮の画面とチャットの画面で、各エージェントのモデル（例 claude-opus-5-5）と推論レベル（例 medium）を、Orca が出した値のままいつも見えるようにする仕組みを説明します。
 category: 説明資料
 audience: orca-web に今日から関わる開発者
 status: 仕様（実装前）
@@ -21,7 +21,8 @@ status: 仕様（実装前）
 :::summary
 - なぜモデルと推論レベルを画面に出すのか（トークンの減りの原因に気づくため）。
 - 値をどこから読むか：構造化 Chat は Orca の `agentSession.options`、端末は `agentStatus`、worker は起動の値。
-- 表示の値はサーバーの1か所（`modelDisplay`）で決め、画面は共有の札（`model-chip.js`）で描くだけ。
+- 値は変換しません。名前の表や値ごとの規則を持たないので、新しいモデル・推論レベルが出ても直す必要がありません。
+- 表示の値はサーバーの1か所（`modelDisplay`）で代表を選ぶだけで、画面は共有の札（`model-chip.js`）で描くだけ。
 - 読めない値は推し量らず「モデル不明」と出す。
 :::
 
@@ -47,7 +48,7 @@ component "共有の札\n(model-chip.js)" as Chip
 Orca --> Poller : session.tabs.listAll\nagentSession.options（読むだけ）
 Poller --> Cache : due / record
 Poller --> Norm : tabs・workerLaunch・chatOptions
-Norm --> Disp : model・effort・fastMode・表示名の表
+Norm --> Disp : model・effort・fastMode（値のまま）
 Disp --> Apex : modelDisplay
 Apex --> Board : /api/apexes の model
 Norm --> Chat : /api/state の modelDisplay
@@ -64,10 +65,10 @@ Chat --> Chip
 
 ## 画面の見え方
 
-- 頂点の行：題名の下の行の先頭に `Opus 5.5 · Medium` の札。
+- 頂点の行：題名の下の行の先頭に `claude-opus-5-5 · medium` の札（Orca の値のまま）。
 - 稼働中のメンバーの木とチームの帯：1つの節を2行にし、1行目にアイコン・札・状態・経過、2行目に題名。
 - `/embed/agent`：詳細の summary の行（畳んでいても見える）に同じ札。
-- 重い設定（xhigh・max・fast mode）の札は警告の色。分からない値は `モデル不明` を薄い色で。
+- fast mode が真なら ` · fast` を添えます。取得できない値は `モデル不明`・`推論不明` を薄い色で出し、誤りにはしません。
 
 ## 失敗のときの動き
 
