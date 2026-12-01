@@ -61,6 +61,8 @@ function nodeRow(node, now, attention) {
     status,
     statusLabel: TEAM_STATUS_LABELS[status],
     title: typeof node.title === 'string' && node.title !== '' ? node.title : '題名なし',
+    // モデル・推論レベル（team の節の model。Orca の値のまま。iss-00114）。
+    model: node.model ?? null,
     elapsed: formatElapsed(from, now, { clampFuture: true }),
     href: agent ? detailHref(node.agentId) : null,
     marks: attentionFor(node, attention),

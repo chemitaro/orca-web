@@ -283,6 +283,21 @@ body.head-compact header {
   display: none;
 }
 
+/* 詳細の見出しのモデル・推論レベルの札（iss-00114 D-08）。畳んでいても head=compact でも見え、長い名前は省略する。 */
+#detail-model {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+#detail-model:empty {
+  display: none;
+}
+
+.detail-summary .summary-label {
+  flex: none;
+}
+
 #session,
 time,
 .label,

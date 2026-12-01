@@ -64,6 +64,18 @@ export function detailMarkWorktree(summary, agentId) {
 
 export const agentHref = (id) => `/embed/agent?id=${encodeURIComponent(id)}`;
 
+/**
+ * 状態の文書のそのエージェントの表示用のモデル・推論レベル（modelDisplay。iss-00114 D-08）。
+ * エージェントが見つからなければ undefined（札を出さない）、見つかって値がなければ null（札は「モデル不明」）。
+ * @param {any} state GET /api/state の文書
+ * @param {string} agentId
+ */
+export function modelOf(state, agentId) {
+  const agent = Array.isArray(state?.agents) ? state.agents.find((a) => a?.id === agentId) : undefined;
+  if (!agent) return undefined;
+  return agent.modelDisplay && typeof agent.modelDisplay === 'object' ? agent.modelDisplay : null;
+}
+
 function agentLabel(agent, worktreeNames) {
   const type = agent.agentType?.value ?? '—';
   const title = agent.title?.value;

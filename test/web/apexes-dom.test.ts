@@ -973,11 +973,14 @@ test('iss-00097 T-04：内訳の木の、対応が必要の done の節は薄く
   const row = nodes.find((e) => e.dataset.liveKey === 'dispatch:owner');
   assert.ok(row);
   assert.equal(row.className, 'apex-live-node');
-  const classes = row.children.map((e) => e.className);
+  // 2行の節（iss-00114）：印は1行目の状態の言葉の横。
+  const line = row.children[0] as FakeElement;
+  assert.equal(line.className, 'apex-live-line');
+  const classes = line.children.map((e) => e.className);
   const at = classes.indexOf('apex-live-mark apex-live-mark--done');
   assert.ok(at >= 0);
   assert.equal(classes[at + 1], 'member-attention member-attention--urgent');
-  assert.equal(row.children[at + 1]?.textContent, '対応が必要：質問');
+  assert.equal(line.children[at + 1]?.textContent, '対応が必要：質問');
 });
 
 test('iss-00098：attentionMarks は question_answered・decision_resolved を控えめの印として文字だけで描く', () => {
@@ -1101,4 +1104,99 @@ test('iss-00106 T-02：renderBoard は列ごとの div.apex-column に段を描�
     .flatMap((s: { rows: { selectable: boolean; open: unknown }[] }) => s.rows)
     .filter((r) => r.selectable && r.open).length;
   assert.equal(withOpen, expected, '行に onOpen が渡る');
+});
+
+// --- モデル・推論レベルの札（iss-00114 T-08） ---
+
+const MODEL = { model: 'claude-opus-5-5', effort: 'medium', fast: false, basis: 'current' as const };
+
+function modelView() {
+  const doc = buildApexList({
+    state: input({
+      agents: [
+        agent('a', { agentType: fact('claude'), modelDisplay: MODEL }),
+        agent('kid', { parentPaneKey: fact('a'), modelDisplay: { ...MODEL, model: 'gpt-9-x', effort: 'ultra' } }),
+        agent('lost', { parentPaneKey: fact('gone'), agentType: fact('codex') }),
+      ],
+    }).state,
+    now: NOW,
+    project: null,
+  });
+  return buildApexesView(
+    {
+      ...doc,
+      unlinked: [
+        ...doc.unlinked,
+        { id: 'run-x#1', kind: 'bundle', runId: 'run-x', objective: '束', generation: 1, live: 1, questions: 0 },
+      ],
+    },
+    { now: NOW },
+  );
+}
+
+function rowsOf(view: ReturnType<typeof buildApexesView>): FakeElement[] {
+  return view.sections
+    .flatMap((s: unknown) => (renderSection(fakeDocument, s, { expanded: true }) as FakeElement).all())
+    .filter((e: FakeElement) => e.tagName === 'LI' && e.dataset.key !== undefined);
+}
+
+test('iss-00114 T-08：頂点の行と結べないエージェントの行の meta の先頭に札があり、agentType の span はなく種類は title', () => {
+  const rows = rowsOf(modelView());
+  const metaOf = (key: string) =>
+    rows
+      .find((r) => r.dataset.key === key)
+      ?.all()
+      .find((e) => e.className === 'meta') as FakeElement | undefined;
+  const apex = metaOf('a');
+  assert.ok(apex);
+  assert.equal(apex.children[0]?.className, 'model-chip model-chip--normal');
+  assert.equal(apex.children[0]?.textContent, 'claude-opus-5-5 · medium');
+  assert.equal(apex.children[0]?.title, '今の設定：claude-opus-5-5 / medium\n種類：claude');
+  assert.ok(!apex.children.some((e) => e.className === 'agent'), 'agentType の span はない');
+  const lost = metaOf('lost');
+  assert.equal(lost?.children[0]?.className, 'model-chip model-chip--unknown');
+  assert.equal(lost?.children[0]?.textContent, 'モデル不明');
+  const bundle = metaOf('run-x#1');
+  assert.ok(bundle);
+  assert.ok(!bundle.all().some((e) => e.className.startsWith('model-chip')), '結べない束の行には札がない');
+});
+
+test('iss-00114 T-08：稼働中のメンバーの木の節は2行（アイコン・札・状態の行と題名の行）', () => {
+  const rows = rowsOf(modelView());
+  const node = rows
+    .find((r) => r.dataset.key === 'a')
+    ?.all()
+    .find((e) => e.dataset.liveKey === 'agent:kid');
+  assert.ok(node);
+  const [line, title] = node.children;
+  assert.equal(line?.className, 'apex-live-line');
+  assert.equal(title?.className, 'apex-live-title');
+  assert.deepEqual(
+    line?.children.map((e) => e.className),
+    ['apex-live-kind', 'model-chip model-chip--normal', 'apex-live-mark apex-live-mark--working', 'apex-live-elapsed'],
+  );
+  assert.equal(line?.children[1]?.textContent, 'gpt-9-x · ultra');
+});
+
+test('iss-00114 T-08：style.css は札と2行の題名を省略（ellipsis）で収め、900px 未満の規則を持つ', async () => {
+  const css = (await readFile(new URL('../../web/style.css', import.meta.url), 'utf8')).replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
+  const rule = (selector: string) => {
+    const at = css.indexOf(`${selector} {`);
+    assert.ok(at >= 0, selector);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  assert.match(rule('.item .meta .model-chip'), /min-width: 0/);
+  for (const selector of ['.apexes-page .team-title', '.apexes-page .apex-live-title']) {
+    assert.match(rule(selector), /text-overflow: ellipsis/);
+    assert.match(rule(selector), /white-space: nowrap/);
+  }
+  assert.match(rule('.apexes-page .apex-live-line > .model-chip'), /min-width: 0/);
+  assert.match(rule('.apexes-page .team-line > .model-chip'), /min-width: 0/);
+  const narrow = css.slice(css.indexOf('@media (max-width: 899.98px)'));
+  assert.match(narrow.slice(0, narrow.indexOf('@media', 10)), /\.apexes-page \.apex-live-node \{\s*--indent: 8px/);
+  const html = await readFile(new URL('../../web/apexes.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('<link rel="stylesheet" href="/embed/model-chip.css" />'));
 });

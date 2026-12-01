@@ -1,0 +1,48 @@
+/* モデル・推論レベルの共有の札（model-chip.js。iss-00114 D-06）。指揮の画面と /embed/agent が同じこのファイルを読む。
+   色は SpecDock の変数（--ds-*）を先に使い、ないときは app.css と同じ明暗の値に戻る。値の中身で色を変えない。
+   1行に収め、入りきらなければ省略（…）にして横に巻かない。 */
+.model-chip {
+  --model-chip-text: var(--ds-text, #1c2230);
+  --model-chip-muted: var(--ds-muted, #5a6372);
+  --model-chip-border: var(--ds-border, #dfe3e9);
+  --model-chip-bg: var(--ds-surface-2, #f4f6f8);
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 6px;
+  border: 1px solid var(--model-chip-border);
+  border-radius: var(--ds-radius-s, 4px);
+  background: var(--model-chip-bg);
+  color: var(--model-chip-text);
+  font-family: var(--ds-font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  font-size: 11px;
+  line-height: 18px;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .model-chip {
+    --model-chip-text: var(--ds-text, #e6e9ef);
+    --model-chip-muted: var(--ds-muted, #98a1b2);
+    --model-chip-border: var(--ds-border, #2b313c);
+    --model-chip-bg: var(--ds-surface-2, #1d212a);
+  }
+}
+
+:root[data-theme="dark"] .model-chip {
+  --model-chip-text: var(--ds-text, #e6e9ef);
+  --model-chip-muted: var(--ds-muted, #98a1b2);
+  --model-chip-border: var(--ds-border, #2b313c);
+  --model-chip-bg: var(--ds-surface-2, #1d212a);
+}
+
+/* 取得できなかった（モデルも推論レベルもない）札は薄く出す。 */
+.model-chip--unknown {
+  color: var(--model-chip-muted);
+  background: transparent;
+  border-style: dashed;
+}

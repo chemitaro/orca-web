@@ -245,6 +245,12 @@ a {
   font-weight: 600;
 }
 
+/* 行の meta の先頭のモデル・推論レベルの札（iss-00114）。長い名前は札の中で省略し、行を横に巻かない。 */
+.item .meta .model-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .item .meta .kind {
   background: var(--head);
   border-radius: 4px;
@@ -801,21 +807,39 @@ a {
 }
 
 .apexes-page .team-node {
+  display: grid;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+/* 節の1行目（状態・印・モデルの札・経過。iss-00114 D-07）。札だけが縮み、ほかは縮めない。 */
+.apexes-page .team-line {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 1px 0;
+}
+
+.apexes-page .team-line > * {
+  flex: none;
+}
+
+.apexes-page .team-line > .model-chip {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .apexes-page .team-node--target {
   outline: 2px solid var(--line);
 }
 
+/* 節の2行目の題名。1行に収め、入りきらなければ省略する（F-03）。 */
 .apexes-page .team-title {
-  flex: 1 1 0;
+  display: block;
   min-width: 0;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .apexes-page .team-elapsed,
@@ -885,11 +909,22 @@ a {
 
 .apexes-page .apex-live-node {
   --indent: 12px;
+  display: grid;
+  min-width: 0;
+  padding-left: calc((var(--depth, 1) - 1) * var(--indent));
+}
+
+/* 節の1行目（アイコン・モデルの札・状態・印・経過。iss-00114 D-07）。札だけが縮む。 */
+.apexes-page .apex-live-line {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  padding-left: calc((var(--depth, 1) - 1) * var(--indent));
+}
+
+.apexes-page .apex-live-line > .model-chip {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .apexes-page .apex-live-node--dim {
@@ -917,8 +952,11 @@ a {
   background: var(--muted);
 }
 
+/* 節の2行目の題名。アイコンの幅だけ下げ、1行に収めて省略する（F-03）。 */
 .apexes-page .apex-live-title {
+  display: block;
   min-width: 0;
+  padding-left: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1065,6 +1103,15 @@ a {
 
   .apexes-page .apex-head .apex-title {
     flex: 1 1 0;
+  }
+
+  /* 2行の節（iss-00114）：狭い幅では字下げを詰め、札と題名に幅を残す。札と題名は省略で収める。 */
+  .apexes-page .apex-live-node {
+    --indent: 8px;
+  }
+
+  .apexes-page .apex-live-title {
+    padding-left: 0;
   }
 
   body.apexes-page:not(.apexes--selected) .apex-pane {

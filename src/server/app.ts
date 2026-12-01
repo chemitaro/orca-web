@@ -178,6 +178,9 @@ const STATIC_FILES: Readonly<
   '/embed/open-control.js': { file: 'embed/open-control.js', type: 'text/javascript; charset=utf-8' },
   '/embed/open-control-view.js': { file: 'embed/open-control-view.js', type: 'text/javascript; charset=utf-8' },
   '/embed/open-control.css': { file: 'embed/open-control.css', type: 'text/css; charset=utf-8' },
+  // モデル・推論レベルの共有の札（iss-00114）。同じオリジンの画面と iframe だけが読む（CORS を付けない）。
+  '/embed/model-chip.js': { file: 'embed/model-chip.js', type: 'text/javascript; charset=utf-8' },
+  '/embed/model-chip.css': { file: 'embed/model-chip.css', type: 'text/css; charset=utf-8' },
   '/embed/agent': { file: 'embed/agent.html', type: 'text/html; charset=utf-8', page: 'embed', frameSelf: true },
   '/embed/agent-frame.js': { file: 'embed/agent-frame.js', type: 'text/javascript; charset=utf-8' },
   '/embed/agent-view.js': { file: 'embed/agent-view.js', type: 'text/javascript; charset=utf-8' },
