@@ -24,6 +24,10 @@ ID: "iss-00114"
 - S-02（コミット e877cf5）：表示用の値 `modelDisplay`（`src/state/model-display.ts`。値を変換しない）、状態の文書の chat-tab の model・effort を current-selection（`agentSession.options.current.*`）にし worker なら起動の値を後ろに、`fastMode`・`modelDisplay`（エージェント）と `modelDisplay`（worker）、頂点の一覧の items・members・unlinked・team の節の `model`。
   - 確かめ：`npm test` 1465 pass・0 fail、`npm run lint` exit 0。T-05 の grep（src/・web/ にモデル名・推論レベルの値の文字がない）は `test/state/model-display.test.ts` の試験にした。
   - 期待値の直し：worker のない chat-tab の model・effort は no-source から `chatOptions` の欠け（まだ読めていなければ source-failed、読む口がなければ source-unavailable）に変わった（R-01 のとおり）。
+- S-03（コミット 9d88436）：共有の札 `web/embed/model-chip.js`・`model-chip.css`、指揮の画面の頂点の行と結べないエージェントの行の meta の先頭の札（agentType の span をやめ title に「種類：…」）、稼働中のメンバーの木とチームの帯の節の2行、`/embed/agent` の summary の `#detail-model`（`modelOf`・`renderDetailModel`、状態を読むたびに描き直す）、`STATIC_FILES` に2つ、AGENTS.md。
+  - 確かめ：`npm test` 1478 pass・0 fail、`npm run lint` exit 0。
+  - 計画の対象の外の1つ：`web/embed/agent.css` に `#detail-model` の規則（min-width 0 と空なら隠す）を足した。summary は flex で幅 fit-content なので、これがないと長いモデル名が省略されずにはみ出す。
+  - 既存の試験の直し：内訳の木とチームの帯の節の子の並びの試験（iss-00097 T-04）を2行の形に合わせた。
 
 ## Residual Risks / Follow-ups
 
