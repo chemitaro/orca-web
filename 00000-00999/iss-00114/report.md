@@ -28,8 +28,16 @@ ID: "iss-00114"
   - 確かめ：`npm test` 1478 pass・0 fail、`npm run lint` exit 0。
   - 計画の対象の外の1つ：`web/embed/agent.css` に `#detail-model` の規則（min-width 0 と空なら隠す）を足した。summary は flex で幅 fit-content なので、これがないと長いモデル名が省略されずにはみ出す。
   - 既存の試験の直し：内訳の木とチームの帯の節の子の並びの試験（iss-00097 T-04）を2行の形に合わせた。
+- S-04（実機の確かめ、2026-12-01、コードの変更なし）：worktree の orca-web を PORT 8793（設定と送信の記録は workbench の一時の場所）で起動し、終わって止めた。常駐（8791）と launchd には触れていない。Orca には読む要求だけを送った。
+  - T-09（値）：起動から約 20 秒で構造化 Chat 92 のすべてを読み終えた（current-selection 88、Orca が model を空で返す未開始のセッション 4 は not-provided）。`/api/apexes` の構造化 Chat の行 92（頂点 claude 13・antigravity 2、メンバー claude 52・codex 2、結べない claude 23）の model・effort・fast を `agentSession.options` の直接の読みと比べて全部一致。codex の頂点は今の Orca にないので、codex はメンバーで確かめた。文書の stale は偽、connection は connected、`sources.chatOptions` の誤りなし。
+  - T-09（F-04）：ps の行もプロセスもないセッション（4、どれも未開始の claude）と、done のセッション（claude 2・codex 1・antigravity 2）で、1回の読みの前後（4 秒待つ）に provider のプロセスの数（30→30、31→31）、セッションの id を含むプロセス（0→0）、chatStatus（変わらず）、ps の行（変わらず）が変わらなかった。眠っているセッションを起こさないので、F-04 の作りの変更は要らない。記録 `/Volumes/990p2t/workspace/worktrees/orca/orca-web/iss-00114/.workbench/implement/iss-00114/live/f04.log`・`f04-done.log`・`compare.log`。
+  - T-10：ヘッドレスの Chrome（CDP）で 1280px と 390px を撮った。どの画面も横の巻きなし、札のはみ出しなし、2行の節の1行目のあふれなし。`/embed/agent` と head=compact の枠で summary の札（`claude-opus-5-5 · medium`）が見える。画像 `/Volumes/990p2t/workspace/worktrees/orca/orca-web/iss-00114/.workbench/implement/iss-00114/live/shots/`（board-1280・board-390・selected-1280・selected-390・embed-1280・embed-390・team-1280・team-390 の png）。
+  - 最後の test_commands（HEAD 9d88436）：`npm run lint` exit 0、`npm test` 1478 pass・0 fail、`npm run build` exit 0。
 
 ## Residual Risks / Follow-ups
+
+- 端末のエージェント（worker でない Claude Code・Codex）のモデルは多くが「モデル不明」のまま（Orca が値を出さない。仕様の risks のとおり）。
+- 受け箱の「状態の読めない部分」は sources を全部並べるので、chatOptions の誤りがあればそこに出る（stale は変わらない）。読む口を渡さない実機の道具（send-live・transcript-live）のポーラーでは chatOptions が unavailable と出る。
 
 ## レビュー記録
 
