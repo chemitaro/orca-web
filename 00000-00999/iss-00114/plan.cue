@@ -1,41 +1,51 @@
 package spec
 
 // 計画（Issue）。型 specdock/v1。
-// 作業しながら、手順の追加、変更、status の更新を、このファイルに直接書く。
 
-// 目標（任意）。
-// goal: "..."
+goal: "指揮の画面と /embed/agent で、各エージェントのモデル名と推論レベルがいつも見え、重い設定が目立つ。"
 
-// 実装の手順。番号（S-01、…）をキーにし、番号の順に並べる。
-// title と realizes（満たす要件・失敗の条件の番号）が必須。
-// status は todo（既定）、doing、done、dropped。after は先に済ませる手順の番号。
-// 1手順を1行に書き、status は title と realizes のすぐ後に置く。status の位置がそろうので一括で書き換えやすく、
-// 同じ手順に status を2つ書く誤りも防げる（同じ値の2つは CUE が黙ってまとめ、違う値なら誤りになる）。
-// すべての要件に、それを満たす手順が要る（dropped の手順は数えない）。
-// strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
 steps: {
-	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
+	"S-01": {title: "構造化 Chat の設定の読み（D-01・D-02）。対象：src/orca/rpc.ts、src/orca/read-chat-options.ts（新）、src/state/chat-options-cache.ts（新）、src/state/poller.ts、src/orca/read-state.ts（SourceName）、test/orca/read-chat-options.test.ts（新）、test/state/chat-options-cache.test.ts（新）、test/state/poller.test.ts、test/orca/rpc.test.ts。確かめ：T-01・T-02・T-03。`node --test test/orca/read-chat-options.test.ts test/state/chat-options-cache.test.ts test/state/poller.test.ts test/orca/rpc.test.ts`。終わり：試験が通り、ReadOnlyRpc が options を通し setOption を拒む。区切りのコードのレビューあり（Orca への要求の門を変えるため）", realizes: ["R-01", "R-06", "F-01"], status: "todo", session: "impl"}
+	"S-02": {title: "正規化と表示用の値（D-03・D-04・D-05）。対象：src/state/model.ts、src/state/normalize.ts、src/state/model-display.ts（新）、src/apex/model.ts、src/apex/build.ts、src/apex/team.ts、test/state/model-display.test.ts（新）、test/state/structured-worker.test.ts ほか正規化の試験、test/apex/build.test.ts、test/apex/team.test.ts、test/server の文書の試験。確かめ：T-04・T-05・T-06。`npm test`。終わり：/api/state と /api/apexes に modelDisplay・model が出て、今の試験が通る。区切りのレビューなし", realizes: ["R-01", "R-02", "F-02"], status: "todo", after: ["S-01"], session: "impl"}
+	"S-03": {title: "画面（D-06・D-07・D-08）と AGENTS.md（D-09）。対象：web/embed/model-chip.js・model-chip.css（新）、web/apexes-view.js、web/apexes-live-view.js、web/apexes-team-view.js、web/apexes-dom.js、web/apexes-team-dom.js、web/style.css、web/apexes.html、web/embed/agent-view.js、agent-dom.js、agent-frame.js、agent.html、src/server/app.ts（STATIC_FILES）、test/web/*、AGENTS.md。確かめ：T-07・T-08。`npm test`・`npm run lint`。終わり：試験と lint が通る。区切りのレビューなし", realizes: ["R-03", "R-04", "R-05", "F-03"], status: "todo", after: ["S-02"], session: "impl"}
+	"S-04": {title: "実機の確かめ（T-09・T-10）。worktree の orca-web を別の PORT（例 8793）で起動し、/api/state・/api/apexes の値を Orca のチャットの設定と比べ、1280px と 390px で指揮の画面と /embed/agent を撮る。眠っているセッションの状態が options の読みで変わらないことを見る。変わるなら止めてタスク担当に返す（F-04）", realizes: ["R-01", "R-03", "R-05", "R-06", "F-04"], status: "todo", after: ["S-03"], session: "impl"}
 }
 
-// テスト。番号（T-01、…）をキーにする。title と verifies（確かめる要件・失敗の条件の番号）が必須。
-// standard 以上では、すべての要件に、strict 以上では、すべての失敗の条件に、確かめるテストが要る。
 tests: {
-	// "T-01": {title: "〜を確かめる", verifies: ["R-01"]}
+	"T-01": {title: "parseChatOptions：claude・antigravity・codex の録画の形から current（model・effort・fastMode）と catalog を拾い、空の model を null に、id の空の項目を捨て、ほかの項目（reportedThreadGoal など）を持たない。method not found は unavailable、形の誤りは invalid", verifies: ["R-01", "F-01"]}
+	"T-02": {title: "ChatOptionsCache：初めてはすぐ、done 以外は 30 秒、done は 5 分で due。失敗は lastOk を残す。消えたセッションを忘れる。unavailable の後 5 分は読まない", verifies: ["R-06", "F-01"]}
+	"T-03": {title: "ポーラー：構造化 Chat のタブのセッションだけを同時 4 までで読み、読みの失敗でもタブと状態の文書が出る。sources に chatOptions。ReadOnlyRpc が agentSession.options を通し agentSession.setOption を拒む", verifies: ["R-06", "F-01"]}
+	"T-04": {title: "正規化：構造化 Chat の頂点の model・effort が current-selection（field agentSession.options.current.*）。worker の構造化 Chat は先頭が current-selection、後に launch-resolved。読めないときの missing（source-failed・invalid-value・source-unavailable・not-provided）", verifies: ["R-01"]}
+	"T-05": {title: "modelDisplay：表の label、表にない id・値はそのまま、effort の label の引き方、heavy（xhigh・max・fast）、basis、値なし", verifies: ["R-02", "F-02"]}
+	"T-06": {title: "頂点の一覧の文書：items・members・unlinked の model と、team の agent・dispatch の節の model。判定（status・reasons・group）は変わらない", verifies: ["R-02"]}
+	"T-07": {title: "modelChipView と modelChip：text（`Opus 5.5 · Medium`、`Opus 5.5 · 推論不明`、`モデル不明 · High`、`モデル不明`、` · Fast`）、tone（heavy・unknown・normal）、title の出どころ。DOM は textContent だけ", verifies: ["R-03", "R-04"]}
+	"T-08": {title: "指揮の画面の DOM：頂点の行の meta の先頭に札があり agentType の span がない。稼働中のメンバーの木とチームの帯の節が2行（札のある行と題名の行）。/embed/agent の summary に #detail-model があり、状態を読むと札が描かれる。head-compact の CSS が summary を隠さない。style.css に省略（ellipsis）と 900px 未満の規則", verifies: ["R-03", "R-05", "F-03"]}
+	"T-09": {title: "実物：別の PORT の orca-web で、構造化 Chat の頂点（claude・antigravity・codex）の /api/apexes の model が Orca のチャットの設定と同じ。眠っている（done）セッションの chatStatus と Orca の画面の状態が読みの前後で同じ", verifies: ["R-01", "R-06", "F-04"]}
+	"T-10": {title: "実物：1280px と 390px で、指揮の画面（3列の板、頂点を選んだ2ペイン）と /embed/agent を撮り、札が見え、heavy が目立ち、重なりや横の巻きがないことを目で確かめる", verifies: ["R-03", "R-04", "R-05", "F-03"]}
 }
 
-// 検証のしかた、戻し方、終わりの条件（任意）。critical では、手順があれば rollback が要る。
-// verification: "..."
-// rollback:     "..."
-// exit:         "..."
+verification: """
+	最後に `npm run lint`、`npm test`、`npm run build`（Node 24）。
+	関門：
+	- merge：agent
+	- merge_permission：本人「ユーザーの許可なくマージする権限を付与します」（2026-11-25、利用者との Claude Code の会話。orca-web の PR を、最終品質ゲートと CI の合格を条件にエージェントがマージしてよい。全文は公開しない）
+	- 区切りのレビュー：S-01 の後（範囲 `<開始のコミット>..<S-01 の最後のコミット>`、code-reviewer、理由：Orca に送る RPC の門 READ_METHODS を変える）
+	- 最終品質ゲート：範囲 `<開始のコミット>..HEAD`。追加の観点：Orca への要求が読むだけであること、会話の本文を文書に入れないこと、DOM が textContent だけであること。second_opinion：none
+	- test_commands：`npm run lint`、`npm test`、`npm run build`
+	- record_paths：なし
+	- マージの後：本体の main を取り込み、利用者に常駐の入れ替え（ビルドと `npm run service:restart`）を頼む
+	"""
+rollback: "PR を revert する。文書は項目を足しただけなので、SpecDock の側の戻しは要らない。"
+exit: "最終品質ゲートと CI が合格してマージされている。"
 
-// 実行の割り当て（任意）。手順の session は、実装のセッション（impl）を指す。
-// セッションのモデルと推論は起動のときに決まるので、計画で選べるのは、計画の後に起動するセッション（実装担当）の値。
-// 計画を書いたセッション（spec）の値は、事実として記録する。
-// レビューの after は、どの手順の後かを指す。モデルと推論の名前は、どんな文字列でもよい。
-// execution: {
-// 	sessions: {
-// 		spec: {task: "仕様化（起動した側が選んだ値の記録）", model: "...", effort: "...", rationale: "<起動した側と根拠>"}
-// 		impl: {task: "実装", model: "...", effort: "...", rationale: "..."}
-// 	}
-// 	reviews: code: {role: "コードのレビュー", after: "S-01", model: "...", effort: "..."}
-// }
+execution: {
+	sessions: {
+		spec: {task: "仕様化（タスク担当）", model: "opus", effort: "利用者の会話の値（記録なし）", rationale: "利用者が会話で起動したセッションの値の記録（Opus 5.5）"}
+		impl: {task: "実装（S-01〜S-04。同じ実装のセッション）", model: "opus", effort: "high", rationale: "provider: claude。pstack の方針の feature（opus high）と ~/.agents/libexec/model-effort/policy.md。4手順のため同じセッションの例外に当たらず、coding-task で別のセッションを起動する"}
+	}
+	reviews: {
+		spec: {role: "仕様のレビュー（spec-reviewer）", model: "opus", effort: "high"}
+		code: {role: "区切りのコードのレビュー（code-reviewer）", after: "S-01", model: "opus", effort: "high"}
+		gate: {role: "最終品質ゲート（quality-gate-reviewer）", after: "S-04", model: "opus", effort: "medium"}
+	}
+}
