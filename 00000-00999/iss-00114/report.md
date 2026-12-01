@@ -20,6 +20,10 @@ ID: "iss-00114"
 - S-01（コミット f974457、2026-12-01）：`agentSession.options` の読み（`src/orca/read-chat-options.ts`）、`READ_METHODS` への追加、セッションごとの記録と読む順（`src/state/chat-options-cache.ts`）、ポーラーでの読みと取得元 `chatOptions`（文書の stale は `DOCUMENT_STALE_SOURCES`、接続の判定から除く）、`wiring.ts` の `pollerReaders` を main.ts が使う。
   - 確かめ：`node --test test/orca/read-chat-options.test.ts test/state/chat-options-cache.test.ts test/state/poller.test.ts test/orca/rpc.test.ts test/orca/wiring.test.ts test/orca/send-gates.test.ts` 全部合格。`npm test` 1451 pass・0 fail。`npm run lint` exit 0（既存の info 1 件のみ）。
   - 解釈：done の1回の読みも 30 秒の間隔を守る（round-4 P3）。失敗は fetchedAt を進め、done の1回は成功だけで立てる（round-2 P2）。RPC の失敗の文は種類と code だけで作り、Orca の誤りの本文（セッションの識別子を含みうる）を入れない。読む口を渡さないポーラー（実機の道具・録画の試験）は chatOptions を unavailable（reader not configured）として示す。
+- S-01 の区切りのコードのレビュー：合格（規約・仕様の2人とも P0〜P3 0、範囲 828ac3d..f974457。タスク担当の返事）。
+- S-02（コミット e877cf5）：表示用の値 `modelDisplay`（`src/state/model-display.ts`。値を変換しない）、状態の文書の chat-tab の model・effort を current-selection（`agentSession.options.current.*`）にし worker なら起動の値を後ろに、`fastMode`・`modelDisplay`（エージェント）と `modelDisplay`（worker）、頂点の一覧の items・members・unlinked・team の節の `model`。
+  - 確かめ：`npm test` 1465 pass・0 fail、`npm run lint` exit 0。T-05 の grep（src/・web/ にモデル名・推論レベルの値の文字がない）は `test/state/model-display.test.ts` の試験にした。
+  - 期待値の直し：worker のない chat-tab の model・effort は no-source から `chatOptions` の欠け（まだ読めていなければ source-failed、読む口がなければ source-unavailable）に変わった（R-01 のとおり）。
 
 ## Residual Risks / Follow-ups
 
@@ -32,3 +36,7 @@ ID: "iss-00114"
 - 合格の後の仕様の変更（2026-12-01、利用者の決定：モデル名・推論レベルは変換せず Orca の値をそのまま出す）。表示名の表・変換・重い設定の判定と F-02 をやめた。新しい一連のレビュー：round-3 合格（P2 1・P3 1。P2 の失敗の読み直しの間隔と P3 の goal を直した）、round-4 で合格（P0・P1・P2 0、P3 1）。
   - round-4 の P3（done になった直後の1回の読みが 30 秒の間隔と食い違いうる）は文書を直さず、実装では「done の1回の読みも 30 秒の間隔を守る」と解する（R-06 の受入どおり）。
   - 結果 `.workbench/spec-review/iss-00114/round-3.json`・`round-4.json`。sha256：requirement.cue `ad3d9d4a6d6b0106f341506f1bd98d797f39222a2a19d170e4d8738bbd69a326`、design.cue `7778160dfa756d5169d68e1bc758332a857016d9ce7f5ee9aabd1de6db31484a`、plan.cue `24782737dd5d76f4359979ded3400c248a5ff6a27762d1af550a988483cdca39`
+
+## 区切りのレビュー（タスク担当）
+
+- S-01（2026-12-01）：範囲 828ac3d..f974457。code-reviewer（Opus 5.5 / high）の規約と仕様の2人とも合格（P0〜P3 0）。結果は worktree の `.workbench/code-review/iss-00114-s01/`。レビューの間に実装担当が S-02 の未コミットの編集を始めていたが、範囲のコミットは変わっていない。
