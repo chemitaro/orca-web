@@ -275,6 +275,25 @@ test('ReadOnlyRpc は一覧にない method を送らずに誤りにする', asy
   }
 });
 
+test('ReadOnlyRpc は agentSession.options を通し、agentSession.setOption などの書き込みを通さない（iss-00114）', async () => {
+  const { server, rpc } = await setup([
+    { method: 'agentSession.options', chunks: [ok({ current: { model: 'm' } })], end: 'close' },
+  ]);
+  try {
+    const ro = new ReadOnlyRpc(rpc);
+    for (const m of ['agentSession.setOption', 'agentSession.modelCatalog', 'agentSession.send']) {
+      await assert.rejects(ro.call(m, { sessionId: 's' }), /not a read-only method/);
+    }
+    assert.equal((await ro.call('agentSession.options', { sessionId: 's' })).ok, true);
+    assert.deepEqual(
+      server.received.map((r) => r.method),
+      ['agentSession.options'],
+    );
+  } finally {
+    await server.stop();
+  }
+});
+
 test('要求の行の最上位に操作の ID だけを足し、封筒なしの行と秘密の非表示を保つ', () => {
   const endpoint = new RuntimeEndpoint('rt-1', '/test.sock', TOKEN);
   const base = { id: 'r', authToken: TOKEN, method: 'terminal.send', params: { text: 'hello' } };

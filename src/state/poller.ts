@@ -10,6 +10,7 @@ import {
 import type { InboxGate, InboxInputs, InboxMessage, MailSnapshot } from '../inbox/model.ts';
 import { selectMailRuns } from '../inbox/select-runs.ts';
 import type { CapabilityReport } from '../orca/capabilities.ts';
+import type { ChatOptionsReader, ChatOptionsResult } from '../orca/read-chat-options.ts';
 import type { MailReader } from '../orca/read-mail.ts';
 import type {
   OrcaLaunch,
@@ -24,6 +25,7 @@ import type {
 } from '../orca/read-state.ts';
 import { SOURCE_NAMES } from '../orca/read-state.ts';
 import type { ThreadReader } from '../orca/read-threads.ts';
+import { ChatOptionsCache, type ChatSession } from './chat-options-cache.ts';
 import type { Connection, StateDocument } from './model.ts';
 import {
   type NormalizeSources,
@@ -58,9 +60,13 @@ const GROUP_OF: Record<SourceName, PollGroup> = {
   tasks: 'orchestration',
   workers: 'orchestration',
   workerLaunch: 'orchestration',
+  chatOptions: 'fast',
   repos: 'slow',
   worktrees: 'slow',
 };
+
+/** 接続の判定（組の全取得元の失敗）に数えない取得元。chatOptions は表示の値だけ（iss-00114 R-06）。 */
+const CONNECTION_EXCLUDED: ReadonlySet<SourceName> = new Set(['chatOptions']);
 
 /** 同じ読みの状態の文書と内部の値。generation は読み終えるたびに増える。 */
 export interface StateWithExtras {
@@ -74,6 +80,8 @@ export interface StatePollerOptions {
   mailReader?: MailReader;
   /** 頂点の一覧のための、Run のやり取りの読み（iss-00098）。なければ読まない（Orca の印を信じる）。 */
   threadReader?: ThreadReader;
+  /** 構造化 Chat の今の設定の読み（iss-00114）。なければ読まず、chatOptions は unavailable。 */
+  chatOptions?: ChatOptionsReader;
   /** 機能の確かめ（CapabilityCache.get など）。1回の読みの間に1回だけ呼ぶ。 */
   capabilities: () => Promise<CapabilityReport>;
   now?: () => number;
@@ -123,6 +131,8 @@ export class StatePoller {
   readonly #reader: StateReader;
   readonly #mailReader: MailReader | undefined;
   readonly #threadReader: ThreadReader | undefined;
+  readonly #chatOptionsReader: ChatOptionsReader | undefined;
+  readonly #chatOptions = new ChatOptionsCache();
   /** 最後の orchestration の読みの世代で読んだ、やり取りと門（iss-00098 D-02）。読むたびに置き換える。 */
   #threads = new Map<string, RunThreadsExtra>();
   #gates = new Map<string, RunGatesExtra>();
@@ -163,6 +173,7 @@ export class StatePoller {
     this.#reader = options.reader;
     this.#mailReader = options.mailReader;
     this.#threadReader = options.threadReader;
+    this.#chatOptionsReader = options.chatOptions;
     this.#capabilities = options.capabilities;
     this.#now = options.now ?? Date.now;
     this.#active = options.activeIntervals ?? ACTIVE_INTERVALS;
@@ -368,7 +379,7 @@ export class StatePoller {
       return;
     }
     const readState = report.features.readState;
-    const cliNames = names.filter((n) => n !== 'tabs');
+    const cliNames = names.filter((n) => n !== 'tabs' && n !== 'chatOptions');
     const unavailable = (feature: string, missing: string[]): SourceError => ({
       kind: 'unavailable',
       message: `${feature} is not available (${missing.join(', ') || 'unknown'})`,
@@ -379,12 +390,13 @@ export class StatePoller {
       const readTabs = report.features.readTabs;
       const jobs: Promise<void>[] = [];
       if (readTabs.available) jobs.push(guard(() => this.#reader.tabs()).then((r) => this.#record('tabs', at, r)));
-      else this.#fail(['tabs'], at, unavailable('readTabs', readTabs.missing));
+      else this.#fail(['tabs', 'chatOptions'], at, unavailable('readTabs', readTabs.missing));
       if (readState.available) {
         jobs.push(guard(() => this.#reader.worktreePs()).then((r) => this.#record('worktreePs', at, r)));
         jobs.push(guard(() => this.#reader.terminals()).then((r) => this.#record('terminals', at, r)));
       }
       await Promise.all(jobs);
+      if (readTabs.available) await this.#readChatOptions(at);
     } else if (readState.available && g === 'slow') {
       await Promise.all([
         guard(() => this.#reader.repos()).then((r) => this.#record('repos', at, r)),
@@ -395,15 +407,58 @@ export class StatePoller {
     }
 
     // 機能の欠け（unavailable）は接続の失敗に数えない。
-    const failed = names
+    const counted = names.filter((n) => !CONNECTION_EXCLUDED.has(n));
+    const failed = counted
       .map((n) => this.#sources[n])
       .filter((s) => s.fetchedAt === at && s.error !== null && s.error.kind !== 'unavailable');
-    const allFailed = failed.length === names.length;
+    const allFailed = failed.length === counted.length;
     const firstError = failed[0]?.error;
     this.#connection =
       allFailed && firstError
         ? { state: 'unreachable', reason: `${firstError.kind}: ${firstError.message}`, checkedAt }
         : { state: 'connected', reason: null, checkedAt };
+  }
+
+  /**
+   * 今あるタブの構造化 Chat のセッションの今の設定を読む（iss-00114 D-02）。tabs を読み終えた後に呼ぶ。
+   * 読むのは ChatOptionsCache が選んだ 20 まで、同時 4 まで。失敗はタブの結果を変えない。
+   * 毎周 fetchedAt を記録し、その周に失敗がなければ lastSuccessAt も記録する。error はその周の最初の失敗。
+   */
+  async #readChatOptions(at: number): Promise<void> {
+    const s = this.#sources.chatOptions;
+    s.fetchedAt = at;
+    const reader = this.#chatOptionsReader;
+    if (!reader) {
+      s.error = { kind: 'unavailable', message: 'chat options reader not configured' };
+      return;
+    }
+    const sessions = new Map<string, ChatSession>();
+    for (const snapshot of (this.#sources.tabs.data as OrcaTabSnapshot[] | null) ?? [])
+      for (const tab of snapshot.tabs)
+        if (tab.type === 'agent-session' && tab.sessionId && !sessions.has(tab.sessionId))
+          sessions.set(tab.sessionId, { sessionId: tab.sessionId, chatState: tab.chatState });
+    const cache = this.#chatOptions;
+    cache.retain(sessions.keys());
+    const due = cache.due([...sessions.values()], at);
+    let error: SourceError | null = null;
+    await mapLimit(due, CONCURRENCY, async (sessionId) => {
+      if (cache.unavailable(at)) return;
+      let result: ChatOptionsResult;
+      try {
+        result = await reader.read(sessionId);
+      } catch {
+        result = { ok: false, error: 'failed', message: 'agentSession.options failed (exception)' };
+      }
+      cache.record(sessionId, result, at, sessions.get(sessionId)?.chatState ?? null);
+      if (!result.ok)
+        error ??= { kind: result.error === 'invalid' ? 'invalid-shape' : result.error, message: result.message };
+    });
+    if (error === null && cache.unavailable(at)) {
+      error = { kind: 'unavailable', message: 'agentSession.options is not available' };
+    }
+    s.data = cache.view(at);
+    s.error = error;
+    if (error === null) s.lastSuccessAt = at;
   }
 
   async #readOrchestration(at: number): Promise<void> {

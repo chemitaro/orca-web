@@ -17,6 +17,7 @@ import type {
   SourceName,
 } from '../orca/read-state.ts';
 import { SOURCE_NAMES } from '../orca/read-state.ts';
+import type { ChatOptionsView } from './chat-options-cache.ts';
 import {
   type AgentState,
   type CiValue,
@@ -61,6 +62,8 @@ export interface NormalizeSources {
   workers: SourceSnapshot<OrcaWorker[]>;
   /** Dispatch ごとの、成功した worker-show の起動の値。 */
   workerLaunch: SourceSnapshot<ReadonlyMap<string, OrcaLaunch>>;
+  /** 構造化 Chat のセッションごとの、agentSession.options の今の設定（iss-00114）。 */
+  chatOptions: SourceSnapshot<ReadonlyMap<string, ChatOptionsView>>;
 }
 
 export interface NormalizeInput {
@@ -88,6 +91,12 @@ function structuredPaneKey(sessionId: string): string {
 
 /** 鮮度の判定：最後の成功から、間隔のこの倍を過ぎたら古い。 */
 export const STALE_FACTOR = 3;
+
+/**
+ * 文書全体の stale を決める取得元。chatOptions（表示の値だけ）の誤り・古さは含めない（iss-00114 R-06）。
+ * 頂点の一覧・要約・受け箱の stale と通知を、モデルの表示の読みで変えないため。
+ */
+export const DOCUMENT_STALE_SOURCES: readonly SourceName[] = SOURCE_NAMES.filter((name) => name !== 'chatOptions');
 const TITLE_MAX = 200;
 
 const SETTLED_WORKER_STATES = new Set(['succeeded', 'failed', 'stopped', 'abandoned', 'cancelled']);
@@ -648,7 +657,7 @@ export function normalizeState(input: NormalizeInput): StateDocument {
   return {
     schema: STATE_SCHEMA,
     generatedAt: new Date(now).toISOString(),
-    stale: SOURCE_NAMES.some((name) => sourceStatus[name].stale),
+    stale: DOCUMENT_STALE_SOURCES.some((name) => sourceStatus[name].stale),
     connection: input.connection,
     orca: input.orca,
     sources: sourceStatus,

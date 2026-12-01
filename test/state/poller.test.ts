@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CapabilityReport } from '../../src/orca/capabilities.ts';
-import type { OrcaTask, StateReader } from '../../src/orca/read-state.ts';
+import type { ChatOptionsReader, ChatOptionsResult } from '../../src/orca/read-chat-options.ts';
+import type { OrcaTab, OrcaTask, StateReader } from '../../src/orca/read-state.ts';
 import { StatePoller } from '../../src/state/poller.ts';
 import { expectedState } from './expected.ts';
 import { ms, PRIVATE_PATHS, PRIVATE_TEXTS, WT1 } from './fixture.ts';
@@ -442,4 +443,156 @@ test('snapshotWithExtras は、同じ読みの状態の文書と内部の値と�
   await p.tick();
   const later = await p.snapshotWithExtras();
   assert.ok(later.generation > first.generation);
+});
+
+// --- 構造化 Chat の設定の読み（iss-00114 T-03） ---
+
+const chatTab = (i: number, chatState = 'working'): OrcaTab => ({
+  type: 'agent-session',
+  id: `tab-${i}`,
+  parentTabId: null,
+  leafId: null,
+  status: null,
+  terminal: null,
+  launchAgent: null,
+  title: `chat-${i}`,
+  customTitle: null,
+  agent: 'claude',
+  sessionId: `session-${i}`,
+  chatState,
+  chatWorkingMode: null,
+  chatStateStartedAt: null,
+  agentStatus: null,
+});
+
+const terminalTab: OrcaTab = { ...chatTab(999), type: 'terminal', sessionId: 'not-a-chat', agent: null };
+
+class FakeChatOptions implements ChatOptionsReader {
+  readonly calls: string[] = [];
+  active = 0;
+  maxActive = 0;
+  answer: (sessionId: string) => ChatOptionsResult = () => ({
+    ok: true,
+    data: { current: { model: 'claude-opus-5-5', effort: 'medium', fastMode: false } },
+  });
+  async read(sessionId: string): Promise<ChatOptionsResult> {
+    this.calls.push(sessionId);
+    this.active++;
+    this.maxActive = Math.max(this.maxActive, this.active);
+    await new Promise((resolve) => setImmediate(resolve));
+    this.active--;
+    return this.answer(sessionId);
+  }
+}
+
+async function chatSetup(count: number) {
+  const counting = new CountingReader(await staticReader());
+  const tabs = [{ worktreeId: WT1, tabs: [terminalTab, ...Array.from({ length: count }, (_, i) => chatTab(i))] }];
+  counting.overrides.tabs = async () => ({ ok: true, data: tabs, truncated: false });
+  const clock = new Clock();
+  const chat = new FakeChatOptions();
+  const p = new StatePoller({
+    reader: counting,
+    capabilities: async () => report(),
+    now: clock.now,
+    chatOptions: chat,
+  });
+  p.noteViewer();
+  return { counting, clock, chat, p, tabs };
+}
+
+test('構造化 Chat のタブのセッションだけを、1周 20 まで、同時 4 までで読む（T-03）', async () => {
+  const { clock, chat, p } = await chatSetup(30);
+  const doc = await p.snapshot();
+  assert.equal(chat.calls.length, 20);
+  assert.ok(chat.maxActive <= 4 && chat.maxActive > 1, `maxActive ${chat.maxActive}`);
+  assert.ok(!chat.calls.includes('not-a-chat'), '端末のタブは読まない');
+  assert.deepEqual(doc.sources.chatOptions, {
+    fetchedAt: new Date(clock.t).toISOString(),
+    lastSuccessAt: new Date(clock.t).toISOString(),
+    stale: false,
+    truncated: false,
+    error: null,
+  });
+  clock.advance(5);
+  p.noteViewer();
+  await p.tick();
+  assert.equal(chat.calls.length, 30, '次の周で残りの 10');
+  assert.equal(new Set(chat.calls).size, 30);
+  clock.advance(5);
+  p.noteViewer();
+  await p.tick();
+  assert.equal(chat.calls.length, 30, '30 秒のうちは読み直さない');
+  clock.advance(20);
+  p.noteViewer();
+  await p.tick();
+  assert.equal(chat.calls.length, 50, '30 秒たてば古い順に 20');
+  assert.equal(p.snapshotSync().sources.chatOptions.error, null, '読むものがない周も成功として記録する');
+});
+
+test('chatOptions の読みが全部失敗しても、タブと文書は出て、文書の stale は偽で connection は connected（R-06）', async () => {
+  const { chat, p } = await chatSetup(3);
+  chat.answer = () => ({ ok: false, error: 'failed', message: 'agentSession.options failed (timeout)' });
+  const doc = await p.snapshot();
+  assert.equal(chat.calls.length, 3);
+  assert.equal(doc.stale, false);
+  assert.equal(doc.connection.state, 'connected');
+  assert.equal(doc.sources.tabs.stale, false);
+  assert.equal(doc.sources.chatOptions.stale, true);
+  assert.equal(doc.sources.chatOptions.lastSuccessAt, null);
+  assert.deepEqual(doc.sources.chatOptions.error, { kind: 'failed', message: 'agentSession.options failed (timeout)' });
+  assert.equal(doc.agents.filter((a) => a.kind === 'chat-tab').length, 3);
+});
+
+test('読み手が例外を投げても、chatOptions の誤りにしてタブの読みを続ける', async () => {
+  const { chat, p } = await chatSetup(2);
+  chat.answer = () => {
+    throw new Error('boom');
+  };
+  const doc = await p.snapshot();
+  assert.equal(doc.sources.chatOptions.error?.kind, 'failed');
+  assert.equal(doc.sources.tabs.error, null);
+  assert.equal(doc.stale, false);
+});
+
+test('RPC がなければ chatOptions は unavailable になり、5 分は読まない（F-01）', async () => {
+  const { clock, chat, p } = await chatSetup(2);
+  chat.answer = () => ({ ok: false, error: 'unavailable', message: 'agentSession.options is not available' });
+  const doc = await p.snapshot();
+  assert.equal(chat.calls.length, 2);
+  assert.equal(doc.sources.chatOptions.error?.kind, 'unavailable');
+  for (let i = 0; i < 6; i++) {
+    clock.advance(30);
+    p.noteViewer();
+    await p.tick();
+  }
+  assert.equal(chat.calls.length, 2, '5 分のうちは読まない');
+  assert.equal(p.snapshotSync().sources.chatOptions.error?.kind, 'unavailable');
+  assert.equal(p.snapshotSync().connection.state, 'connected');
+  clock.advance(130);
+  p.noteViewer();
+  await p.tick();
+  assert.equal(chat.calls.length, 4, '5 分たてば読み直す');
+});
+
+test('接続の判定に chatOptions を入れない：fast の取得元が全部失敗したら、chatOptions に関わらず unreachable', async () => {
+  const { counting, p, clock } = await chatSetup(1);
+  await p.snapshot();
+  const timeout = async () => ({ ok: false as const, error: { kind: 'timeout', message: 'timed out' } });
+  counting.overrides.tabs = timeout;
+  counting.overrides.worktreePs = timeout;
+  counting.overrides.terminals = timeout;
+  clock.advance(5);
+  p.noteViewer();
+  await p.tick();
+  assert.equal(p.snapshotSync().connection.state, 'unreachable');
+});
+
+test('読む口がなければ chatOptions は読まずに unavailable の誤りを示し、文書の stale には入れない', async () => {
+  const doc = await poller(await staticReader()).snapshot();
+  assert.deepEqual(doc.sources.chatOptions.error, {
+    kind: 'unavailable',
+    message: 'chat options reader not configured',
+  });
+  assert.equal(doc.stale, false);
 });

@@ -45,6 +45,14 @@ export const expectedState = {
     tasks: source,
     workers: source,
     workerLaunch: source,
+    // 読む口を渡していない（録画の再生）ので読まない。文書の stale には入れない（iss-00114）。
+    chatOptions: {
+      fetchedAt: iso(40),
+      lastSuccessAt: null,
+      stale: true,
+      truncated: false,
+      error: { kind: 'unavailable', message: 'chat options reader not configured' },
+    },
   },
   repos: [
     {

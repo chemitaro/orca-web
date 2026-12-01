@@ -194,6 +194,8 @@ export const READ_METHODS: readonly string[] = [
   'session.tabs.listAll',
   'nativeChat.readSession',
   'agentSession.history',
+  // 構造化 Chat の今のモデル・推論レベル（iss-00114）。agentSession.setOption などの書き込みは入れない。
+  'agentSession.options',
 ];
 
 /** 読む RPC だけを送れる口。一覧にない名前は送らずに例外にする（呼び出し側の誤り）。 */
