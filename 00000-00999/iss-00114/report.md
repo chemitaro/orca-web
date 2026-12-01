@@ -52,3 +52,4 @@ ID: "iss-00114"
 ## 区切りのレビュー（タスク担当）
 
 - S-01（2026-12-01）：範囲 828ac3d..f974457。code-reviewer（Opus 5.5 / high）の規約と仕様の2人とも合格（P0〜P3 0）。結果は worktree の `.workbench/code-review/iss-00114-s01/`。レビューの間に実装担当が S-02 の未コミットの編集を始めていたが、範囲のコミットは変わっていない。
+- 最終品質ゲート（2026-12-01）：合格（campaign iss-00114-fqg-1、試行 1、合格のコミット 9d88436）。quality-gate-reviewer（Opus 5.5 / medium）P0〜P2 0・P3 1（chatOptions の誤りが受け箱の「状態の読めない部分」に出る。文書の stale は変わらない）。lint 0・test 1478 pass・build 0。closure は worktree の `.workbench/final-quality-gate/iss-00114-fqg-1/closure.md`。
