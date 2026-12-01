@@ -11,14 +11,14 @@ assurance: {
 
 purpose: """
 	指揮の画面（`/`・`/apexes`）と、エージェントの詳細・チャットの画面（`/embed/agent`）で、各エージェントが使っているモデルの名前と推論レベル（effort）を、アイコンの種類（Anthropic・OpenAI・Antigravity など）に加えて、いつも見えるように出す。
-	過剰に高いモデルや推論レベル（xhigh・max、fast mode）が選ばれてトークンが速く減っていることに、ダッシュボードで気づけるようにする。
+	過剰に高いモデルや推論レベルが選ばれてトークンが速く減っていることに、ダッシュボードで気づけるようにする。値は Orca が出した内部の名前（例 `claude-opus-5-5`・`medium`）をそのまま並べ、orca-web は名前の変換や値ごとの規則を持たない（新しいモデル・推論レベルが出ても直さずに済むように）。
 	"""
 
 background: """
 	利用者の依頼（2026-12-01、Claude Code の会話）：指揮の画面はどのエージェントがどう活動しているか一覧で見られて良いが、アイコンで企業は分かってもモデルと推論レベルが分からない。例えば「Opus 5.5 の Medium」「Gemini 4 Neon の High」のように出してほしい。行が増えるのは許す（1行に収めにくいので、1つのエージェントを2行にしてよい）。チャットの画面（`/embed/agent`）にも必ず出す。理由：トークンがやたら速く減ることがあり、過剰に高度なモデル・推論レベルが選ばれている場合がありうるので、画面で気づきたい。
 	タスク担当の調べ（2026-12-01、読むだけ。詳細は artifacts/20261201t000948z-research-orca-model-effort-sources.md）：
 	- `/api/state` は既に model・effort を `ReadingFact` で持つが、値があるのは主に worker の起動の値（146 中 57）。構造化 Chat（統括の多く）は取得元がない（no-source）。
-	- Orca の読む RPC `agentSession.options`（`{ sessionId }`）が、構造化 Chat（claude・antigravity・codex）の今のモデル・推論レベル・fast mode と、表示名の表（`models[].label`・`efforts[].label`）を数ミリ秒で返す。止まったセッションでも読める。
+	- Orca の読む RPC `agentSession.options`（`{ sessionId }`）が、構造化 Chat（claude・antigravity・codex）の今のモデル・推論レベル・fast mode を数ミリ秒で返す（表示名の表 `models[].label` もあるが、利用者の決定で使わない）。止まったセッションでも読める。
 	- 端末のタブは `agentStatus.model`（ほぼ出ない）と `providerSession.effort`（Claude Code の一部）だけ。端末の今のモデルを確かに読む口はない。
 	- 画面は、`/embed/agent` の畳んだ「詳細」の中に「モデル」「推論」の行があるだけ。指揮の画面には出ていない。
 	"""
@@ -29,13 +29,13 @@ includes: [
 	"頂点の一覧の文書（`orca-web.apexes/v1`）の頂点・メンバー・チームの節・結べない行に表示用の値を足す（版は変えない）",
 	"指揮の画面：頂点の行、行の中の稼働中のメンバーの木、チームの帯の節に、モデル・推論レベルの札",
 	"`/embed/agent`：詳細を畳んでいても、`head=compact` でも見える場所に、モデル・推論レベルの札",
-	"重い設定（effort が xhigh・max、または fast mode）の目印",
 	"AGENTS.md の説明",
 ]
 excludes: [
 	"稼働の印の要約（`/api/worktrees/summary`）と SpecDock に渡す部品（`agent-marks*.js`）への表示（後の Issue の候補）",
 	"受け箱（`/inbox`）、Run の木・一覧、プロジェクトの画面への表示",
-	"トークンの使用量・費用の表示と、重い設定の通知・警告の音",
+	"トークンの使用量・費用の表示、重い設定の判定（値ごとの規則）・色分け・通知",
+	"モデル名・推論レベルの表示名への変換（Orca の label を含む）",
 	"モデル・推論レベルを画面から変える操作（`agentSession.setOption` などの書き込み）",
 	"端末のエージェントの今のモデルを、記録やプロセスから推し量る読み",
 ]
@@ -45,7 +45,7 @@ requirements: {
 		title: "構造化 Chat の今のモデルと推論レベルを読む"
 		text: """
 			構造化 Chat のタブ（`agent-session`）のエージェントについて、Orca の `agentSession.options` の `current.model`・`current.effort`・`current.fastMode` を、今の選択（meaning `current-selection`）として状態の文書の model・effort に出す。worker の構造化 Chat では、起動の値（launch-resolved・launch-requested）より先に置く（`readings` の先頭が代表）。
-			同じ応答の `models[]`（id と label、efforts の value と label）を、表示名の表として覚える。
+			応答のほかの項目（`models[]` の表示名の表を含む）は拾わない。
 			`current.model` が空（Orca の「Model not reported」）なら、モデルは値なし（not-provided）にする。
 			"""
 		acceptance: [
@@ -58,18 +58,16 @@ requirements: {
 	"R-02": {
 		title: "表示用の値を1か所で決める"
 		text: """
-			各エージェント（と、エージェントのいない Dispatch の節）について、画面に出す値 `modelDisplay` を純粋な関数1つで決める：
-			- `model`：表示名（表にあればその label、例 `Opus 5.5`。なければ id のまま。値がなければ null）
-			- `effort`：表示名。表のそのモデルの efforts にその値があればその label（例 `Medium`・`Extra high`）。なければ、表の全モデルの efforts で同じ値の label が1種類に決まるときその label（例 `high` は Claude・Antigravity とも `High`）。決まらなければ値のまま（例 `xhigh` は `Extra high` と `Extra` に分かれるので `xhigh`）。値がなければ null
-			- `heavy`：effort の値が `xhigh` か `max`、または fast mode が真のとき真
-			- `fast`：fast mode が真なら真（分からなければ null）
+			各エージェント（と、エージェントのいない Dispatch の節）について、画面に出す値 `modelDisplay` を純粋な関数1つで決める。値は変換せず、Orca が出した文字のまま：
+			- `model`：model の代表の値（例 `claude-opus-5-5`・`gemini-4-neon`・`opus`）。値がなければ null
+			- `effort`：effort の代表の値（例 `medium`・`xhigh`）。値がなければ null
+			- `fast`：Orca の fast mode の真偽そのまま（分からなければ null）
 			- `basis`：代表の値の意味（current-selection は `current`、launch-* は `launch`、last-observed は `observed`、なければ null）
 			状態の文書の各エージェントに `modelDisplay` を、頂点の一覧の文書の頂点・メンバー・チームの節・結べないエージェントの行に `model` として同じ形を出す。Dispatch の節は、その worker の起動の値から作る。
 			"""
 		acceptance: [
-			"表に `claude-opus-5-5`→`Opus 5.5` と effort `medium`→`Medium` があるとき、modelDisplay は `{ model: 'Opus 5.5', effort: 'Medium', heavy: false, fast: false|null, basis: 'current' }`",
-			"表にない id（例 `opus`）はそのまま出る。表の Claude と Antigravity の efforts があるとき、efforts が空の `gpt-6.2-sol` の effort `xhigh` は `xhigh`、`high` は `High`",
-			"effort `xhigh`・`max`、fast mode 真で heavy が真。`high` 以下で偽",
+			"構造化 Chat の今の選択が `claude-opus-5-5`・`medium`・fast 偽のとき、modelDisplay は `{ model: 'claude-opus-5-5', effort: 'medium', fast: false, basis: 'current' }`",
+			"知らない値（例 `gpt-9-x`・`ultra`）も文字のまま出る。orca-web のコードにモデル名・推論レベルの値の一覧や変換の表がない",
 			"値のないエージェントは model・effort が null で、画面は不明と出す（R-04）",
 			"`/api/apexes` の items[].model、members[].model、team[].model（agent と dispatch の節）が出る",
 		]
@@ -77,29 +75,28 @@ requirements: {
 	"R-03": {
 		title: "指揮の画面にモデルと推論レベルを出す"
 		text: """
-			指揮の画面で、次の場所に、モデルの札（`Opus 5.5 · Medium` の形。アイコンはそのまま残す）を出す：
+			指揮の画面で、次の場所に、モデルの札（`claude-opus-5-5 · medium` の形。Orca の値のまま。アイコンはそのまま残す）を出す：
 			- 頂点の行と結べないエージェントの行（3列の板と、選んだときの左の一覧の両方。結べない束の行には出さない）：題名の下の行（meta）の先頭。今の agentType の文字はアイコンと重なるので札に置き換え、agentType は札の title（ホバー）に入れる。
 			- 行の中の稼働中のメンバーの木（`renderLiveTeam`）：各節を2行にする。1行目にアイコン・モデルの札・状態の言葉・対応の印・経過、2行目に題名。
 			- 右のペインのチームの帯（`apexes-team-dom.js`）：各節を2行にする。1行目に状態の言葉・モデルの札・経過、2行目に題名。
-			重い設定（heavy）の札は目立つ色（警告の色）にし、fast mode なら札に `Fast` を添える。
+			fast mode が真なら札に ` · fast` を添える（Orca の真偽をそのまま示すだけ）。
 			"""
 		acceptance: [
-			"3列の板の頂点の行の meta の先頭に `Opus 5.5 · Medium` の札がある",
+			"3列の板の頂点の行の meta の先頭に `claude-opus-5-5 · medium` の札がある",
 			"稼働中のメンバーの木の各節が2行で、1行目に札、2行目に題名がある",
 			"チームの帯の節が2行で、札がある",
-			"effort xhigh の札に heavy の class があり、色が普通の札と違う",
 			"幅 390px と 1280px で、札と題名が重ならず、横に巻かない（長い名前は省略の…）",
 		]
 	}
 	"R-04": {
-		title: "値がないときは推し量らずに不明と出す"
+		title: "値がないときは止めずに、取得できなかったと分かるように出す"
 		text: """
-			モデルが分からないときは札に `モデル不明`、推論レベルだけが分からないときは `Opus 5.5 · 推論不明` のように出す。モデル・推論の両方が分からないときは `モデル不明` だけにする。
+			値が取れないことは誤りにしない（文書も画面も止めない）。モデルが取れないときは札の該当の場所に `モデル不明`、推論レベルだけが取れないときは `claude-opus-5-5 · 推論不明` のように出す。両方が取れないときは `モデル不明` だけにする。
 			札の title（ホバー）に値の出どころ（`今の設定`・`起動の値`・`最後に観測した値`、不明なら `Orca から読めない`）を出す。
 			"""
 		acceptance: [
 			"値のない端末のエージェントの札が `モデル不明` で、unknown の class（薄い色）",
-			"effort だけある（例 端末の Claude Code の effort high）とき、表で `high` の label が `High` に決まれば `モデル不明 · High`、表が空なら `モデル不明 · high`",
+			"effort だけある（例 端末の Claude Code の effort high）とき `モデル不明 · high`",
 			"札の title に出どころの言葉がある",
 		]
 	}
@@ -135,11 +132,7 @@ requirements: {
 failures: {
 	"F-01": {
 		title: "agentSession.options が失敗・時間切れ・知らない形のとき"
-		text:  "そのセッションは前に読めた値を使い続け（次の読み直しの時刻まで）、一度も読めていなければ model・effort を missing `source-failed`（形が違えば `invalid-value`）にする。ほかのセッションとタブの読みは続ける。Orca に RPC がない（method not found）ときは取得元を `source-unavailable` にし、5 分は呼ばない。"
-	}
-	"F-02": {
-		title: "表示名の表にない id・effort"
-		text:  "id・値のまま出す。推測で名前を作らない。"
+		text:  "そのセッションは前に読めた値を使い続け、一度も読めていなければ model・effort を missing `source-failed`（形が違えば `invalid-value`）にする。失敗した読みは「読んだ」に数えず、次の周でまた読む対象にする（done のセッションも）。ほかのセッションとタブの読みは続ける。Orca に RPC がない（method not found）ときは取得元を `source-unavailable` にし、5 分は呼ばない。"
 	}
 	"F-03": {
 		title: "狭い幅"
@@ -163,8 +156,8 @@ decisions: [
 	"1つのエージェントを2行にしてよい（利用者、2026-12-01、会話：「行数増える可能性がありますが、それは許容をします」）",
 	"節の2行の分け方は、1行目にアイコン・モデル・推論・状態・経過、2行目に題名（利用者の案「モデルと作業中と時間で、その下にタスクの内容」をタスク担当が採用、2026-12-01）",
 	"構造化 Chat の取得元は `agentSession.options`。`agentSession.history` の submissions はページの範囲に限られるので採らない（タスク担当、2026-12-01、調べの Artifact）",
-	"表示名は Orca の `models[].label`・`efforts[].label` を使い、英語のまま（Orca の画面と同じ言葉）（タスク担当、2026-12-01）",
-	"重い設定の目印は xhigh・max・fast mode で、色と `Fast` の文字だけ。通知や警告の音は出さない（タスク担当、2026-12-01。利用者の目的「気づけるように」から。利用者が変えてよい）",
+	"モデル名と推論レベルは変換せず、Orca が出した内部の値をそのまま並べる。変換の表や表示名（Orca の label を含む）を持たない。取得できないときは取得できなかったと分かる表示にし、誤りで止めない（利用者、2026-12-01、会話：「内部で変換ロジックを持たずに、Orcaが出したものをそのまま使う」「取得できなかったということが分かれば良い」「柔軟な設計に」）",
+	"値ごとの規則（重い設定の判定・色分け）も持たない。fast mode は Orca の真偽をそのまま ` · fast` で示すだけ（タスク担当、2026-12-01。利用者の「変換ロジックを持つと今後サポートし続けなければならない」から）",
 	"稼働の印の要約と SpecDock の部品への表示は対象外（タスク担当、2026-12-01。利用者の「少なくともまず指揮の画面」から。後の Issue の候補）",
 ]
 

@@ -3,13 +3,14 @@ package spec
 // 設計（Issue）。型 specdock/v1。
 
 goals: [
-	"モデルと推論レベルの値と表示名を、サーバーの1か所（純粋な関数）で決め、画面は決まった値を描くだけにする",
+	"モデルと推論レベルは Orca の値を変換せずに運び、値ごとの規則や一覧を持たない（新しいモデル・推論レベルでも直さない）",
+	"表示用の値はサーバーの1か所（純粋な関数）で代表を選ぶだけにし、画面は決まった値を描くだけにする",
 	"Orca への新しい要求は読む RPC 1つだけにし、ポーリングの費用を抑える",
 	"札の見た目は1つの共有の部品にし、指揮の画面と /embed/agent で二重に持たない",
 ]
 
 current: """
-	model・effort は状態の文書に `ReadingFact`（tabs の agentStatus、workerLaunch の起動の値）としてあるが、構造化 Chat には取得元がない。表示名の表はない。
+	model・effort は状態の文書に `ReadingFact`（tabs の agentStatus、workerLaunch の起動の値）としてあるが、構造化 Chat には取得元がない。
 	画面は `/embed/agent` の畳んだ詳細の行（`agent-view.js` の buildDetail の「モデル」「推論」）だけ。指揮の画面は行の meta に agentType の文字（`apexes-dom.js` の renderRow）。
 	"""
 
