@@ -133,6 +133,7 @@ function normalize(
     sources: {
       ...empty,
       workerLaunch: snap(new Map()),
+      chatOptions: snap(new Map()),
       tabs: snap(tabs, errors.tabs ?? null),
       worktreePs: snap(ps, errors.worktreePs ?? null),
     },

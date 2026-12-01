@@ -58,7 +58,13 @@ function normalize(tabs: OrcaTabSnapshot[], ps: OrcaPsWorktree[]): StateDocument
     now: NOW,
     connection: { state: 'connected', reason: null, checkedAt: new Date(NOW).toISOString() },
     orca: null,
-    sources: { ...empty, workerLaunch: snap(new Map()), tabs: snap(tabs), worktreePs: snap(ps) },
+    sources: {
+      ...empty,
+      workerLaunch: snap(new Map()),
+      chatOptions: snap(new Map()),
+      tabs: snap(tabs),
+      worktreePs: snap(ps),
+    },
   });
 }
 

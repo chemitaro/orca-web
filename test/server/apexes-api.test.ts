@@ -267,3 +267,23 @@ test('T-11: /api/state の口には内部の値を出さない（snapshot だけ
     },
   );
 });
+
+test('iss-00114 R-02: /api/apexes の items・members・unlinked・team の節に model（Orca の値のまま）が出る', async () => {
+  const display = { model: 'claude-opus-5-5', effort: 'medium', fast: false, basis: 'current' as const };
+  const doc = input({
+    agents: [
+      agent('a', { paneKey: 'pane-a', modelDisplay: display }),
+      agent('kid', { parentPaneKey: fact('pane-a'), modelDisplay: { ...display, model: 'gpt-9-x' } }),
+      agent('lost', { parentPaneKey: fact('gone'), modelDisplay: { ...display, effort: 'ultra' } }),
+    ],
+  }).state;
+  await withApp({ runs: { noteViewer() {}, snapshot: async () => doc } }, async (send) => {
+    const body = (await send()).json<ApexListDocument>();
+    const item = body.items[0];
+    assert.deepEqual(item?.model, display);
+    assert.equal(item?.members[0]?.model.model, 'gpt-9-x');
+    assert.equal(item?.team[0]?.model?.model, 'gpt-9-x');
+    const lost = body.unlinked[0];
+    assert.equal(lost && 'model' in lost ? lost.model.effort : null, 'ultra');
+  });
+});

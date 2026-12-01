@@ -22,6 +22,7 @@ function node(key: string, patch: Partial<ApexTeamNode> = {}): ApexTeamNode {
     createdAt: iso(NOW - 60 * MIN),
     completedAt: null,
     stateStartedAt: kind === 'agent' ? iso(NOW - 5 * MIN) : null,
+    model: null,
     ...patch,
   };
 }
@@ -36,6 +37,7 @@ function member(id: string, agentType: string | null): ApexMember {
     title: null,
     worktreeId: 'w',
     stateStartedAt: null,
+    model: { model: null, effort: null, fast: null, basis: null },
   };
 }
 

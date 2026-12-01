@@ -48,6 +48,7 @@ test('T-01: タブのある作業者とその Dispatch は1節（agent）で、D
       createdAt: '2026-01-02T10:10:00.000Z',
       completedAt: '2026-01-02T10:20:00.000Z',
       stateStartedAt: kid.stateStartedAt.value,
+      model: kid.modelDisplay,
     },
   ]);
 });
@@ -203,4 +204,30 @@ test('FQG-01: 昇格した作業者の親の task に Dispatch がなければ�
   assert.deepEqual(shape(team([coordinator(), impl], o)), [
     { key: 'agent:impl', kind: 'agent', parentKey: null, depth: 1, status: 'working' },
   ]);
+});
+
+test('iss-00114 T-06: agent の節はエージェントの modelDisplay、dispatch の節はその worker の modelDisplay', () => {
+  const o = orchestration({
+    tasks: [
+      { id: 't-root', paneKey: 'pane-c', createdAt: '2026-01-02T10:00:00.000Z' },
+      { id: 't-1', parent: 't-root', createdAt: '2026-01-02T10:10:00.000Z' },
+      { id: 't-2', parent: 't-root', createdAt: '2026-01-02T10:20:00.000Z' },
+    ],
+    dispatches: [
+      { id: 'd1', task: 't-1' },
+      { id: 'd2', task: 't-2', state: 'succeeded' },
+    ],
+  });
+  const launch = { model: 'launch-model', effort: 'high', fast: null, basis: 'launch' as const };
+  o.workers = o.workers.map((w) => (w.dispatchId === 'd2' ? { ...w, modelDisplay: launch } : w));
+  const now = { model: 'chat-model', effort: 'medium', fast: true, basis: 'current' as const };
+  const kid = tabbedWorker('kid', 'd1', 't-1', { parentPaneKey: fact('pane-c'), modelDisplay: now });
+  const nodes = team([coordinator(), kid], o);
+  assert.deepEqual(
+    nodes.map(({ key, model }) => ({ key, model })),
+    [
+      { key: 'agent:kid', model: now },
+      { key: 'dispatch:d2', model: launch },
+    ],
+  );
 });

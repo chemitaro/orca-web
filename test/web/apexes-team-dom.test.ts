@@ -86,6 +86,7 @@ function node(key: string, patch: Partial<ApexTeamNode> = {}): ApexTeamNode {
     createdAt: '2026-01-02T10:00:00.000Z',
     completedAt: null,
     stateStartedAt: kind === 'agent' ? '2026-01-02T11:00:00.000Z' : null,
+    model: null,
     ...patch,
   };
 }

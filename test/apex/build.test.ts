@@ -387,3 +387,40 @@ test('iss-00112 T-01・T-02：対応が必要は頂点自身の待ちだけ。�
     '対応のカードの材料は今のまま',
   );
 });
+
+// --- モデルの表示用の値（iss-00114 T-06） ---
+
+const display = (model: string | null, effort: string | null = null) => ({
+  model,
+  effort,
+  fast: null,
+  basis: model === null ? null : ('current' as const),
+});
+
+test('iss-00114 T-06: 頂点・メンバー・結べないエージェントの行に model（そのエージェントの modelDisplay）が出る', () => {
+  const withModel = (id: string, value: string, patch: Partial<AgentState> = {}) =>
+    agent(id, { modelDisplay: display(value, 'medium'), ...patch });
+  const agents = [
+    withModel('root', 'm-root'),
+    withModel('kid', 'm-kid', { parentPaneKey: fact('root') }),
+    withModel('orphan', 'm-orphan', { parentPaneKey: fact('gone') }),
+    agent('plain'),
+  ];
+  const result = build(agents);
+  const root = result.items.find((item) => item.id === 'root');
+  assert.deepEqual(root?.model, display('m-root', 'medium'));
+  assert.deepEqual(root?.members[0]?.model, display('m-kid', 'medium'));
+  assert.deepEqual(result.unlinked[0] && 'model' in result.unlinked[0] ? result.unlinked[0].model : undefined, {
+    ...display('m-orphan', 'medium'),
+  });
+  assert.deepEqual(result.items.find((item) => item.id === 'plain')?.model, display(null));
+});
+
+test('iss-00114 T-06: model を足しても判定（status・reasons・group）は変わらない', () => {
+  const agents = [agent('root', { state: fact('blocked') }), child('kid', 'root', { state: fact('done') })];
+  const before = build(agents).items.map(({ id, status, reasons, group }) => ({ id, status, reasons, group }));
+  const after = build(agents.map((a) => ({ ...a, modelDisplay: display('x-model', 'x-effort') }))).items.map(
+    ({ id, status, reasons, group }) => ({ id, status, reasons, group }),
+  );
+  assert.deepEqual(after, before);
+});

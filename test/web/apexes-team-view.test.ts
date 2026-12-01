@@ -23,6 +23,7 @@ function node(key: string, patch: Partial<ApexTeamNode> = {}): ApexTeamNode {
     createdAt: iso(NOW - 10 * HOUR),
     completedAt: null,
     stateStartedAt: kind === 'agent' ? iso(NOW - HOUR) : null,
+    model: null,
     ...patch,
   };
 }

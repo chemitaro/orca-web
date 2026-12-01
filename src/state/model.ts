@@ -46,6 +46,18 @@ export interface ReadingFact extends Fact<string> {
   readings: Reading[];
 }
 
+/**
+ * 画面に出すモデル・推論レベル（iss-00114）。値は Orca が出した文字のまま（変換しない）。
+ * basis は代表の値の意味：current-selection → current、launch-* → launch、last-observed → observed。
+ */
+export interface ModelDisplay {
+  model: string | null;
+  effort: string | null;
+  /** Orca の fast mode の真偽そのまま。分からなければ null。 */
+  fast: boolean | null;
+  basis: 'current' | 'launch' | 'observed' | null;
+}
+
 export interface SourceStatus {
   /** 最後に読もうとした時刻。 */
   fetchedAt: string | null;
@@ -131,6 +143,10 @@ export interface AgentState {
   worker: WorkerLink | null;
   model: ReadingFact;
   effort: ReadingFact;
+  /** 構造化 Chat の fast mode（agentSession.options.current.fastMode）。ほかは no-source。 */
+  fastMode: Fact<boolean>;
+  /** 画面に出す値（model・effort の代表と fastMode）。 */
+  modelDisplay: ModelDisplay;
 }
 
 export interface RunState {
@@ -165,6 +181,8 @@ export interface WorkerState {
   liveness: Fact<string>;
   model: ReadingFact;
   effort: ReadingFact;
+  /** 画面に出す値（起動の値から）。 */
+  modelDisplay: ModelDisplay;
 }
 
 export interface StateDocument {

@@ -68,6 +68,8 @@ export function agent(id = 'agent-a', patch: Partial<AgentState> = {}): AgentSta
     worker: null,
     model: reading(),
     effort: reading(),
+    fastMode: fact(null),
+    modelDisplay: { model: null, effort: null, fast: null, basis: null },
     ...patch,
   };
 }
@@ -84,6 +86,7 @@ export function worker(patch: Partial<WorkerState> = {}): WorkerState {
     liveness: fact(null),
     model: reading(),
     effort: reading(),
+    modelDisplay: { model: null, effort: null, fast: null, basis: null },
     ...patch,
   };
 }

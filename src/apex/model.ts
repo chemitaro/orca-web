@@ -1,5 +1,5 @@
 import type { AgentMark } from '../inbox/classify.ts';
-import type { AgentKind, Connection, StateDocument } from '../state/model.ts';
+import type { AgentKind, Connection, ModelDisplay, StateDocument } from '../state/model.ts';
 import type { OrchestrationExtras } from './extras.ts';
 import type { ApexVerdictMemo } from './memo.ts';
 import type { BundleOwners } from './owners.ts';
@@ -55,6 +55,8 @@ export interface ApexMember {
   title: string | null;
   worktreeId: string;
   stateStartedAt: string | null;
+  /** そのエージェントの表示用のモデル・推論レベル（iss-00114。Orca の値のまま）。 */
+  model: ModelDisplay;
 }
 
 export type ApexTeamStatus = 'working' | 'waiting' | 'done' | 'failed' | 'live' | 'unknown';
@@ -78,6 +80,8 @@ export interface ApexTeamNode {
   completedAt: string | null;
   /** エージェントの節だけ。 */
   stateStartedAt: string | null;
+  /** agent の節はエージェントの、dispatch の節はその worker（起動の値）の表示用の値。どちらもなければ null（iss-00114）。 */
+  model: ModelDisplay | null;
 }
 
 /** 許可待ち・入力待ちのメンバー（iss-00080 D-00）。理由 member_blocked・member_waiting と同じ条件で当たったもの。 */
@@ -106,6 +110,8 @@ export interface ApexItem {
   id: string;
   kind: AgentKind;
   agentType: string | null;
+  /** 頂点の表示用のモデル・推論レベル（iss-00114。Orca の値のまま）。 */
+  model: ModelDisplay;
   /** エージェントの題名、なければ worktree の名前。 */
   title: string | null;
   worktreeId: string;
@@ -137,6 +143,8 @@ export interface UnlinkedAgentItem {
   id: string;
   kind: AgentKind;
   agentType: string | null;
+  /** 表示用のモデル・推論レベル（iss-00114。Orca の値のまま）。 */
+  model: ModelDisplay;
   title: string | null;
   worktreeId: string;
   project: ApexProject | null;
