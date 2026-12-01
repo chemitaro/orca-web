@@ -33,9 +33,10 @@ design: {
 	"D-02": {
 		title: "ポーリングでの読みとキャッシュ（`src/state/poller.ts`、`src/state/chat-options-cache.ts`）"
 		text: """
-			- 新しい `ChatOptionsCache`（時計を注入）：セッションごとに `{ fetchedAt, result, lastOk }` を持つ。`due(sessions: { sessionId, chatState }[], now)` が読む必要のあるセッションを返す（初めて・前回から 30 秒（chatState が done 以外）・5 分（done））。`record(sessionId, result, now)` は失敗のとき lastOk を残す。`retain(sessionIds)` が今ないセッションを忘れる。unavailable を受けたら 5 分は due を空にする。
+			- 新しい `ChatOptionsCache`（時計を注入）：セッションごとに `{ fetchedAt, result, lastOk, readWhileDone }` を持つ。`due(sessions: { sessionId, chatState }[], now)` が読む必要のあるセッションを返す：初めて見たもの、chatState が done 以外で前回から 30 秒、done で done になってから一度も読んでいないもの（done の間は2度目を読まない）。返すのは `MAX_CHAT_OPTIONS_READS_PER_CYCLE = 20` まで（初めてのものを先に、残りは fetchedAt の古い順）。`record(sessionId, result, now, chatState)` は失敗のとき lastOk を残す。`retain(sessionIds)` が今ないセッションを忘れる。unavailable を受けたら 5 分は due を空にする。
 			- ポーラーは tabs を読み終えた後（fast の組の中）、今あるタブの構造化 Chat のセッションを due に渡し、同時 4 で読み、記録してから状態の文書を組む。読みの失敗は tabs の結果を変えない。
-			- 新しい取得元 `chatOptions` を `SourceName`・`SOURCE_NAMES` に足し、鮮度（fetchedAt・lastSuccessAt・stale・error）を今の取得元と同じ形で出す。
+			- 新しい取得元 `chatOptions` を `SourceName`・`SOURCE_NAMES` に足し、鮮度（fetchedAt・lastSuccessAt・stale・error）を今の取得元と同じ形で `sources` に出す。毎周（読むものがなくても）fetchedAt を記録し、その周の読みに失敗がなければ lastSuccessAt も記録する（workerLaunch と同じ）。error はその周の最初の失敗。
+			- 文書全体の `stale` は `chatOptions` を除いた取得元で決める（`normalize.ts` に `DOCUMENT_STALE_SOURCES` を置く）。ポーラーの接続の判定（fast の組の全取得元が失敗したら unreachable）にも `chatOptions` を入れない。こうして、options の誤りは表示の値が欠けるだけに留まり、頂点の一覧・要約・受け箱の stale と通知は変わらない。
 			- 正規化には `chatOptions: Map<sessionId, { current, ok, missing }>` と、全セッションの表示名の表を合わせた `ModelCatalog`（id → { label, efforts: value → label }。同じ id は最後に読めた label）を渡す。
 			"""
 		satisfies: ["R-01", "R-06", "F-01"]
@@ -75,14 +76,14 @@ design: {
 			- 純粋な関数 `modelChipView(display)`：`{ text, title, tone }` を返す。text は `Opus 5.5 · Medium`、effort だけないとき `Opus 5.5 · 推論不明`、モデルだけないとき `モデル不明 · High`、両方ないか display が null のとき `モデル不明`。fast なら text の後ろに ` · Fast`。tone は heavy なら `heavy`、両方ないとき `unknown`、ほかは `normal`。title は出どころ（basis が current `今の設定`、launch `起動の値`、observed `最後に観測した値`、null `Orca から読めない`）と id・値（例 `今の設定：claude-opus-5-5 / medium`）。
 			- DOM `modelChip(doc, display, extraTitle?)`：`span.model-chip.model-chip--<tone>` を textContent で作り、title を付ける。`white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%`。
 			- CSS は SpecDock の変数（`--ds-*`・`--sd-*`）を先に使い、heavy は警告の色（今の `apex-mark--waiting` と同じ系統の色の変数）、unknown は薄い色。
-			- `agent-dom.js`（`/embed/agent`）と `apexes-dom.js`・`apexes-team-dom.js` がこの1つを使う。`/embed/agent.html` と `apexes.html` は `model-chip.css` を読む。`app.ts` の静的な配りの表（`STATIC_FILES`）に2つのファイルを足す（読み取りの CORS は付けない）。
+			- `agent-dom.js`（`/embed/agent`）と `apexes-dom.js`・`apexes-team-dom.js` がこの1つを使う。札を出すかは行の組み立てが決め、`modelChip` は渡された display を描くだけ（null は `モデル不明`）。`/embed/agent.html` と `apexes.html` は `model-chip.css` を読む。`app.ts` の静的な配りの表（`STATIC_FILES`）に2つのファイルを足す（読み取りの CORS は付けない）。
 			"""
 		satisfies: ["R-03", "R-04", "R-05", "F-03"]
 	}
 	"D-07": {
 		title: "指揮の画面（`web/apexes-view.js`、`web/apexes-live-view.js`、`web/apexes-team-view.js`、`web/apexes-dom.js`、`web/apexes-team-dom.js`、`web/style.css`）"
 		text: """
-			- 行の組み立て（apexes-view.js）：行に `model`（頂点の model）を足し、`agentType` は札の title に添える文字にする。renderRow は meta の先頭に `modelChip` を置き、今の agentType の span をやめる。
+			- 行の組み立て（apexes-view.js）：頂点の行と結べないエージェントの行に `model`（その item の model）と `showModel: true` を足し、結べない束の行は `showModel: false`。`agentType` は札の title に添える文字にする。renderRow は `showModel` が真のときだけ meta の先頭に `modelChip` を置き、今の agentType の span をやめる（結べない束の行は今のまま）。
 			- 稼働中のメンバーの木（apexes-live-view.js の buildLiveTeam）：各 row に `model`（team の節の model）を足す。renderLiveTeam は節を `span.apex-live-line`（アイコン・札・状態・印・経過）と `span.apex-live-title`（題名）の2行にする（ボタンの中なので span のまま、display: block / flex で行を分ける）。字下げ（--depth）は両方の行にかける。
 			- チームの帯（apexes-team-view.js の buildTeamBand、apexes-team-dom.js の renderNode）：row に `model` を足し、節を1行目（状態・札・経過）と2行目（題名のリンクか文字）にする。
 			- style.css：2行の節の余白・省略。幅 390px でも横に巻かない。
@@ -120,7 +121,7 @@ compatibility: """
 	"""
 
 risks: [
-	"`agentSession.options` が眠っているセッションに対して provider のプロセスへ要求を出す作りがある（`Dy(session, requestTimeoutMs)`）。実機で状態を変えないことを確かめる（F-04、T-09）。変えるなら done のセッションを読まない作りに変える。",
-	"構造化 Chat が 100 近くあると、最初の読みで 100 回の RPC が出る（実測 3〜8 ms、同時 4 で 1 秒未満）。その後は 30 秒・5 分ごと。",
+	"`agentSession.options` が眠っているセッションに対して provider のプロセスへ要求を出す作りがある（`Dy(session, requestTimeoutMs)`）。done のセッションは done の間に1回しか読まないので影響は限られるが、実機でプロセスを起こさないことを確かめる（F-04、T-09）。起こすなら done のセッションを読まない作りに変える。",
+	"構造化 Chat が 100 近くあると、最初は 1 周 20 ずつで 5 周（fast の間隔 5 秒で約 25 秒）かけて読み終える。その間、読んでいないセッションの札は `モデル不明`。1周の最悪（全部時間切れ）は 20/4×2 秒＝10 秒。",
 	"端末のエージェント（worker でない Claude Code・Codex）のモデルは多くが不明のまま。Orca が値を出すまで直らない。",
 ]

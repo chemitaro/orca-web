@@ -60,7 +60,7 @@ requirements: {
 		text: """
 			各エージェント（と、エージェントのいない Dispatch の節）について、画面に出す値 `modelDisplay` を純粋な関数1つで決める：
 			- `model`：表示名（表にあればその label、例 `Opus 5.5`。なければ id のまま。値がなければ null）
-			- `effort`：表示名（表のそのモデルの efforts にあれば label、例 `Medium`・`Extra high`。なければ値のまま。値がなければ null）
+			- `effort`：表示名。表のそのモデルの efforts にその値があればその label（例 `Medium`・`Extra high`）。なければ、表の全モデルの efforts で同じ値の label が1種類に決まるときその label（例 `high` は Claude・Antigravity とも `High`）。決まらなければ値のまま（例 `xhigh` は `Extra high` と `Extra` に分かれるので `xhigh`）。値がなければ null
 			- `heavy`：effort の値が `xhigh` か `max`、または fast mode が真のとき真
 			- `fast`：fast mode が真なら真（分からなければ null）
 			- `basis`：代表の値の意味（current-selection は `current`、launch-* は `launch`、last-observed は `observed`、なければ null）
@@ -68,7 +68,7 @@ requirements: {
 			"""
 		acceptance: [
 			"表に `claude-opus-5-5`→`Opus 5.5` と effort `medium`→`Medium` があるとき、modelDisplay は `{ model: 'Opus 5.5', effort: 'Medium', heavy: false, fast: false|null, basis: 'current' }`",
-			"表にない id（例 `opus`、`gpt-6.2-sol` で efforts が空）はそのまま出る",
+			"表にない id（例 `opus`）はそのまま出る。表の Claude と Antigravity の efforts があるとき、efforts が空の `gpt-6.2-sol` の effort `xhigh` は `xhigh`、`high` は `High`",
 			"effort `xhigh`・`max`、fast mode 真で heavy が真。`high` 以下で偽",
 			"値のないエージェントは model・effort が null で、画面は不明と出す（R-04）",
 			"`/api/apexes` の items[].model、members[].model、team[].model（agent と dispatch の節）が出る",
@@ -78,7 +78,7 @@ requirements: {
 		title: "指揮の画面にモデルと推論レベルを出す"
 		text: """
 			指揮の画面で、次の場所に、モデルの札（`Opus 5.5 · Medium` の形。アイコンはそのまま残す）を出す：
-			- 頂点の行（3列の板と、選んだときの左の一覧の両方）：題名の下の行（meta）の先頭。今の agentType の文字はアイコンと重なるので札に置き換え、agentType は札の title（ホバー）に入れる。
+			- 頂点の行と結べないエージェントの行（3列の板と、選んだときの左の一覧の両方。結べない束の行には出さない）：題名の下の行（meta）の先頭。今の agentType の文字はアイコンと重なるので札に置き換え、agentType は札の title（ホバー）に入れる。
 			- 行の中の稼働中のメンバーの木（`renderLiveTeam`）：各節を2行にする。1行目にアイコン・モデルの札・状態の言葉・対応の印・経過、2行目に題名。
 			- 右のペインのチームの帯（`apexes-team-dom.js`）：各節を2行にする。1行目に状態の言葉・モデルの札・経過、2行目に題名。
 			重い設定（heavy）の札は目立つ色（警告の色）にし、fast mode なら札に `Fast` を添える。
@@ -99,7 +99,7 @@ requirements: {
 			"""
 		acceptance: [
 			"値のない端末のエージェントの札が `モデル不明` で、unknown の class（薄い色）",
-			"effort だけある（例 端末の Claude Code の effort high）とき `モデル不明 · High`",
+			"effort だけある（例 端末の Claude Code の effort high）とき、表で `high` の label が `High` に決まれば `モデル不明 · High`、表が空なら `モデル不明 · high`",
 			"札の title に出どころの言葉がある",
 		]
 	}
@@ -119,13 +119,14 @@ requirements: {
 		title: "読みは軽く、Orca に読む要求だけを送る"
 		text: """
 			`agentSession.options` は読む RPC の許す一覧（`READ_METHODS`）に足し、引数は `{ sessionId }` だけにする。
-			ポーリングで、今あるタブの構造化 Chat のセッションだけを読む。セッションごとに覚え、新しいセッションはすぐ、チャットの状態が done でないものは 30 秒ごと、done は 5 分ごとに読み直す。同時に 4 まで、1回の時間切れは 2 秒。消えたセッションは忘れる。
-			読みに失敗しても、タブの読みと状態の文書は止めない。
+			ポーリングで、今あるタブの構造化 Chat のセッションだけを読む。セッションごとに覚え、新しいセッションはすぐ、チャットの状態が done でないものは 30 秒ごとに読み直す。done のセッションは初めて見たときに1回だけ読み、done から離れたら（working などになったら）また 30 秒ごとに読む。1周で読むのは 20 セッションまで（初めてのものを先に、残りは前に読んだのが古い順）、同時に 4 まで、1回の時間切れは 2 秒。消えたセッションは忘れる。
+			読みに失敗しても、タブの読みと状態の文書は止めない。`chatOptions` の取得元の誤り・古さは、文書全体の `stale` と接続の判定（`connection`）に含めない（表示の値が欠けるだけにする）。
 			"""
 		acceptance: [
 			"`ReadOnlyRpc` が `agentSession.options` を通し、`agentSession.setOption` などは通さない",
-			"同じセッションを 30 秒（done は 5 分）のうちに2度読まない（試験で時計を進めて確かめる）",
-			"同時の読みが 4 を超えない",
+			"同じセッションを 30 秒のうちに2度読まない。done のセッションは done の間は2度目を読まない（試験で時計を進めて確かめる）",
+			"1周の読みが 20 を超えず、同時の読みが 4 を超えない",
+			"chatOptions の読みが全部失敗しても、ほかの取得元が新しければ文書の stale は偽で、connection は connected のまま",
 			"`/api/state` の `sources` に新しい取得元 `chatOptions` の鮮度と誤りが出る",
 		]
 	}
@@ -146,7 +147,7 @@ failures: {
 	}
 	"F-04": {
 		title: "眠っている（プロセスのない）セッション"
-		text:  "`agentSession.options` を読んでも、セッションを起こしたり状態を変えたりしないことを実機で確かめる。変える場合は、done・眠っているセッションを読まない作りに変え、仕様を直す（計画の S-04）。"
+		text:  "`agentSession.options` を読んでも、セッションを起こしたり状態を変えたりしないことを実機で確かめる。確かめは、プロセスのない（Orca の worktree の ps にそのセッションの paneKey がなく、provider のプロセスもない）セッションを選び、読みの前後で provider のプロセス（Orca の子のプロセスの一覧）と chatStatus が変わらないことを見る。変える場合は、done・眠っているセッションを読まない作りに変え、仕様を直す（計画の S-04）。"
 	}
 }
 
