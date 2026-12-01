@@ -14,6 +14,13 @@ ID: "iss-00114"
 
 ## Verification
 
+## 実装の記録
+
+- 基準（開始のコミット 828ac3d）：`npm run lint` exit 0、`npm test` 1428 pass・0 fail、`npm run build` exit 0。既存の失敗なし。
+- S-01（コミット f974457、2026-12-01）：`agentSession.options` の読み（`src/orca/read-chat-options.ts`）、`READ_METHODS` への追加、セッションごとの記録と読む順（`src/state/chat-options-cache.ts`）、ポーラーでの読みと取得元 `chatOptions`（文書の stale は `DOCUMENT_STALE_SOURCES`、接続の判定から除く）、`wiring.ts` の `pollerReaders` を main.ts が使う。
+  - 確かめ：`node --test test/orca/read-chat-options.test.ts test/state/chat-options-cache.test.ts test/state/poller.test.ts test/orca/rpc.test.ts test/orca/wiring.test.ts test/orca/send-gates.test.ts` 全部合格。`npm test` 1451 pass・0 fail。`npm run lint` exit 0（既存の info 1 件のみ）。
+  - 解釈：done の1回の読みも 30 秒の間隔を守る（round-4 P3）。失敗は fetchedAt を進め、done の1回は成功だけで立てる（round-2 P2）。RPC の失敗の文は種類と code だけで作り、Orca の誤りの本文（セッションの識別子を含みうる）を入れない。読む口を渡さないポーラー（実機の道具・録画の試験）は chatOptions を unavailable（reader not configured）として示す。
+
 ## Residual Risks / Follow-ups
 
 ## レビュー記録
