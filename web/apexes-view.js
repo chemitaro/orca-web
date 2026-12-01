@@ -177,7 +177,11 @@ function baseRow(item) {
   return {
     key: String(item.id),
     icon: iconKey(item.agentType),
+    // agentType は札の title（ホバー）に添える文字（iss-00114 D-07。アイコンと重なる文字は行に出さない）。
     agentType: str(item.agentType),
+    // モデル・推論レベルの札（Orca の値のまま。描くのは embed/model-chip.js）。
+    model: item.model ?? null,
+    showModel: true,
     mark,
     markLabel: MARK_LABELS[mark],
     title: str(item.title) ?? str(item.worktreeName) ?? '題名なし',
@@ -263,6 +267,8 @@ function bundleRow(item) {
     key: String(item.id),
     icon: iconKey(null),
     agentType: null,
+    model: null,
+    showModel: false,
     mark,
     markLabel: MARK_LABELS[mark],
     title: str(item.objective) ?? `Run ${runId}`,

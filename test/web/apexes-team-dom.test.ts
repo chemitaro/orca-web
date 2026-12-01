@@ -86,6 +86,7 @@ function node(key: string, patch: Partial<ApexTeamNode> = {}): ApexTeamNode {
     createdAt: '2026-01-02T10:00:00.000Z',
     completedAt: null,
     stateStartedAt: kind === 'agent' ? '2026-01-02T11:00:00.000Z' : null,
+    model: null,
     ...patch,
   };
 }
@@ -184,12 +185,41 @@ test('iss-00097 T-04：節の印は状態の言葉の横に textContent の札�
   for (const el of root.all()) assert.ok(allowed.has(el.tagName), `unexpected ${el.tagName}`);
   const q = root.all().find((el) => el.dataset.teamKey === 'dispatch:q');
   assert.ok(q);
+  // 2行の節（iss-00114）：1行目に状態・印・札・経過、2行目に題名。
   assert.deepEqual(
     q.children.map((el) => el.className),
-    ['team-mark team-mark--done', 'member-attention member-attention--urgent', 'team-title', 'team-elapsed'],
+    ['team-line', 'team-title'],
   );
-  assert.equal(q.children[1]?.textContent, '対応が必要：質問');
+  const qLine = q.children[0] as FakeElement;
+  assert.deepEqual(
+    qLine.children.map((el) => el.className),
+    [
+      'team-mark team-mark--done',
+      'member-attention member-attention--urgent',
+      'model-chip model-chip--unknown',
+      'team-elapsed',
+    ],
+  );
+  assert.equal(qLine.children[1]?.textContent, '対応が必要：質問');
   const w = root.all().find((el) => el.dataset.teamKey === 'dispatch:w');
-  assert.equal(w?.children[1]?.className, 'member-attention member-attention--quiet');
-  assert.equal(w?.children[1]?.textContent, '質問あり（作業は継続中）');
+  const wLine = w?.children[0] as FakeElement;
+  assert.equal(wLine.children[1]?.className, 'member-attention member-attention--quiet');
+  assert.equal(wLine.children[1]?.textContent, '質問あり（作業は継続中）');
+});
+
+test('iss-00114 T-08：チームの帯の節は2行（札のある行と題名の行）で、札は Orca の値のまま', () => {
+  const model = { model: 'claude-opus-5-5', effort: 'medium', fast: false, basis: 'current' as const };
+  const root = renderTeamBand(
+    fakeDocument,
+    buildTeamBand({ team: [node('agent:a', { status: 'working', model })], questions: [], waitingMembers: [] }, NOW),
+  ) as FakeElement;
+  const a = root.all().find((el) => el.dataset.teamKey === 'agent:a');
+  assert.ok(a);
+  const [line, title] = a.children as FakeElement[];
+  assert.equal(line?.className, 'team-line');
+  assert.equal(title?.className, 'team-title');
+  assert.equal(title?.textContent, DANGER);
+  const chip = line?.children.find((el) => el.className.startsWith('model-chip'));
+  assert.equal(chip?.textContent, 'claude-opus-5-5 · medium');
+  assert.equal(chip?.className, 'model-chip model-chip--normal');
 });

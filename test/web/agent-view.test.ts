@@ -7,6 +7,7 @@ import {
   detailMarkWorktree,
   errorLabel,
   initialChat,
+  modelOf,
   olderResult,
   prependOlder,
   reduceChat,
@@ -492,4 +493,17 @@ test('iss-00054 T-11：buildChat は端末の承認の行の key に promptId �
   });
   assert.equal(view.blocked, null);
   assert.ok(view.options.every((o: { disabled: boolean }) => !o.disabled));
+});
+
+test('iss-00114 T-08：modelOf はそのエージェントの modelDisplay、値がなければ null、いなければ undefined', () => {
+  const display = { model: 'claude-opus-5-5', effort: 'medium', fast: false, basis: 'current' };
+  const state = {
+    agents: [{ id: 'a', modelDisplay: display }, { id: 'b', modelDisplay: null }, { id: 'c' }],
+  };
+  assert.deepEqual(modelOf(state, 'a'), display);
+  assert.equal(modelOf(state, 'b'), null);
+  assert.equal(modelOf(state, 'c'), null);
+  assert.equal(modelOf(state, 'missing'), undefined);
+  assert.equal(modelOf(null, 'a'), undefined);
+  assert.deepEqual(modelOf(expectedState, 'chat:uuid-80'), { model: null, effort: null, fast: null, basis: null });
 });

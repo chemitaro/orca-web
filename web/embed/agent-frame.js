@@ -17,9 +17,16 @@
 
 import { createPollLoop } from '../poll-loop.js';
 import { createWriter } from '../write.js';
-import { createMarkdownCache, refreshTimes, renderChatRow, renderDetail, renderDetailMark } from './agent-dom.js';
+import {
+  createMarkdownCache,
+  refreshTimes,
+  renderChatRow,
+  renderDetail,
+  renderDetailMark,
+  renderDetailModel,
+} from './agent-dom.js';
 import { watchWorktreeSummary } from './agent-marks.js';
-import { buildChat, buildDetail, errorLabel, initialChat, olderResult, reduceChat } from './agent-view.js';
+import { buildChat, buildDetail, errorLabel, initialChat, modelOf, olderResult, reduceChat } from './agent-view.js';
 import {
   buildApprovalCard,
   createApprovalBoard,
@@ -70,6 +77,7 @@ const els = {
   sendPanel: document.getElementById('send-panel'),
   send: document.getElementById('send'),
   detailMark: document.getElementById('detail-mark'),
+  detailModel: document.getElementById('detail-model'),
 };
 
 const writer = createWriter();
@@ -430,6 +438,8 @@ function renderDetailArea(state) {
   // 端末の質問のカードの「Orca で開く」は、開く先が分かるようになったら押せるように描き直す。
   if (hadOpen !== Boolean(detail?.open)) renderCardRows();
   els.detail.replaceChildren();
+  // モデル・推論レベルの札は、状態を読むたびに描き直す（iss-00114 D-08）。エージェントがいなければ出さない。
+  renderDetailModel(document, els.detailModel, detail ? modelOf(state, agentId) : undefined);
   if (!detail) {
     els.title.textContent = 'エージェントが見つかりません';
     return;

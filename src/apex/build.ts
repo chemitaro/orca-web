@@ -484,6 +484,7 @@ function memberEntry({ agent, parentId, depth }: LinkedMember): ApexMember {
     title: agent.title.value,
     worktreeId: agent.worktreeId,
     stateStartedAt: agent.stateStartedAt.value,
+    model: agent.modelDisplay,
   };
 }
 
@@ -617,6 +618,7 @@ export function buildApexList(input: BuildApexListInput): ApexListDocument {
         id: agent.id,
         kind: agent.kind,
         agentType: agent.agentType.value,
+        model: agent.modelDisplay,
         title: agent.title.value ?? where.worktree?.displayName.value ?? null,
         worktreeId: agent.worktreeId,
         project: where.project,
@@ -636,6 +638,7 @@ export function buildApexList(input: BuildApexListInput): ApexListDocument {
       id: agent.id,
       kind: agent.kind,
       agentType: agent.agentType.value,
+      model: agent.modelDisplay,
       title: agent.title.value ?? where.worktree?.displayName.value ?? null,
       worktreeId: agent.worktreeId,
       worktreeName: where.worktree?.displayName.value ?? null,

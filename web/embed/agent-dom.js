@@ -7,6 +7,7 @@ import { buildApprovalCard } from './approval-view.js';
 import { formatElapsed } from './elapsed.js';
 import { parseMarkdown } from './markdown.js';
 import { renderMarkdown } from './markdown-dom.js';
+import { modelChip } from './model-chip.js';
 import { renderQuestionCard } from './question-dom.js';
 import { buildQuestionCard } from './question-view.js';
 
@@ -159,6 +160,18 @@ export function refreshTimes(root, now) {
     const ago = formatElapsed(time.dateTime, now);
     if (ago !== null) time.textContent = ago;
   }
+}
+
+/**
+ * 詳細の見出し（#detail-model）に、モデル・推論レベルの共有の札を1つ描く（iss-00114 D-08）。
+ * display が undefined（状態をまだ読めていない・エージェントがいない）なら空にする。null は「モデル不明」。
+ * @param {any} doc
+ * @param {any} container 置き場の要素
+ * @param {any} display modelOf の結果
+ */
+export function renderDetailModel(doc, container, display) {
+  if (display === undefined) container.replaceChildren();
+  else container.replaceChildren(modelChip(doc, display));
 }
 
 /**

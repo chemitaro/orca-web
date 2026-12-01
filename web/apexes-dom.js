@@ -9,6 +9,7 @@
 // 選んだ頂点を続けて出した時間を数える口（createSeenTracker）。
 import { frameSrc, SEEN_STORAGE_KEY, SEEN_VERSION, SWITCH_CONFIRM_TEXT, UNSEEN_LABEL } from './apexes-view.js';
 import { AGENT_ICONS, appIcon, stateIcon } from './embed/agent-marks.js';
+import { modelChip } from './embed/model-chip.js';
 import { createOpenControl } from './embed/open-control.js';
 import { frameUnsettled } from './embed/unsettled.js';
 import { createPollLoop } from './poll-loop.js';
@@ -50,7 +51,10 @@ export function attentionMarks(doc, marks) {
   );
 }
 
-/** 稼働中の内訳の木（iss-00092 D-02）。選ぶボタンの中に置くので span だけで組む。字下げは --depth。 */
+/**
+ * 稼働中の内訳の木（iss-00092 D-02）。選ぶボタンの中に置くので span だけで組む。字下げは --depth（両方の行にかかる）。
+ * 各節は2行（iss-00114 D-07）：1行目（apex-live-line）にアイコン・モデルの札・状態・印・経過、2行目（apex-live-title）に題名。
+ */
 export function renderLiveTeam(doc, live) {
   const box = make(doc, 'span', null, 'apex-live');
   for (const row of live.rows) {
@@ -60,13 +64,15 @@ export function renderLiveTeam(doc, live) {
     const kind = make(doc, 'span', null, 'apex-live-kind');
     if (row.kind === 'agent') kind.append(appIcon(doc, row.icon, undefined, AGENT_ICONS));
     else kind.append(make(doc, 'span', null, 'apex-live-dot'));
-    node.append(
+    const line = make(doc, 'span', null, 'apex-live-line');
+    line.append(
       kind,
-      make(doc, 'span', row.title, 'apex-live-title'),
+      modelChip(doc, row.model),
       make(doc, 'span', row.statusLabel, `apex-live-mark apex-live-mark--${row.status}`),
       ...attentionMarks(doc, row.marks),
     );
-    if (row.elapsed) node.append(make(doc, 'span', row.elapsed, 'apex-live-elapsed'));
+    if (row.elapsed) line.append(make(doc, 'span', row.elapsed, 'apex-live-elapsed'));
+    node.append(line, make(doc, 'span', row.title, 'apex-live-title'));
     box.append(node);
   }
   if (live.moreLabel) box.append(make(doc, 'span', live.moreLabel, 'apex-live-more'));
@@ -111,9 +117,10 @@ export function renderRow(doc, row, options = {}) {
   a.append(head);
 
   const meta = make(doc, 'span', null, 'meta');
+  // モデル・推論レベルの札を先頭に置く（iss-00114）。種類（agentType）は札の title に添える。結べない束の行には出さない。
+  if (row.showModel) meta.append(modelChip(doc, row.model, row.agentType ? `種類：${row.agentType}` : null));
   meta.append(make(doc, 'span', row.project ?? 'プロジェクト不明', row.project ? 'project' : 'project missing'));
   if (row.issue) meta.append(make(doc, 'span', row.issue, 'issue'));
-  if (row.agentType) meta.append(make(doc, 'span', row.agentType, 'agent'));
   if (row.members) {
     const members = make(doc, 'span', `配下 ${row.members}`, 'members');
     members.title = row.membersLabel ?? '';

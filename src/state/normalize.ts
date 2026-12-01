@@ -17,6 +17,7 @@ import type {
   SourceName,
 } from '../orca/read-state.ts';
 import { SOURCE_NAMES } from '../orca/read-state.ts';
+import type { ChatOptionsView } from './chat-options-cache.ts';
 import {
   type AgentState,
   type CiValue,
@@ -37,6 +38,7 @@ import {
   type WorkerState,
   type WorktreeState,
 } from './model.ts';
+import { modelDisplay } from './model-display.ts';
 
 export interface SourceSnapshot<T> {
   /** 最後に成功した記録。一度も成功していなければ null。 */
@@ -61,6 +63,8 @@ export interface NormalizeSources {
   workers: SourceSnapshot<OrcaWorker[]>;
   /** Dispatch ごとの、成功した worker-show の起動の値。 */
   workerLaunch: SourceSnapshot<ReadonlyMap<string, OrcaLaunch>>;
+  /** 構造化 Chat のセッションごとの、agentSession.options の今の設定（iss-00114）。 */
+  chatOptions: SourceSnapshot<ReadonlyMap<string, ChatOptionsView>>;
 }
 
 export interface NormalizeInput {
@@ -88,6 +92,12 @@ function structuredPaneKey(sessionId: string): string {
 
 /** 鮮度の判定：最後の成功から、間隔のこの倍を過ぎたら古い。 */
 export const STALE_FACTOR = 3;
+
+/**
+ * 文書全体の stale を決める取得元。chatOptions（表示の値だけ）の誤り・古さは含めない（iss-00114 R-06）。
+ * 頂点の一覧・要約・受け箱の stale と通知を、モデルの表示の読みで変えないため。
+ */
+export const DOCUMENT_STALE_SOURCES: readonly SourceName[] = SOURCE_NAMES.filter((name) => name !== 'chatOptions');
 const TITLE_MAX = 200;
 
 const SETTLED_WORKER_STATES = new Set(['succeeded', 'failed', 'stopped', 'abandoned', 'cancelled']);
@@ -416,16 +426,54 @@ export function normalizeState(input: NormalizeInput): StateDocument {
       ]),
       terminal: first([[terminalValue, 'tabs', 'status']]),
       worker,
-      model: readingFact(modelReadings, modelMissing),
-      effort: readingFact(effortReadings, effortMissing),
+      ...modelFacts(readingFact(modelReadings, modelMissing), readingFact(effortReadings, effortMissing)),
     };
   };
 
-  const noSource = (): ReadingFact => ({
-    ...missingFact<string>(null, null, 'no-source'),
-    meaning: null,
-    readings: [],
+  /** model・effort と fastMode から、文書のモデルの項目（fastMode と表示用の値を含む）を作る。 */
+  const modelFacts = (
+    model: ReadingFact,
+    effort: ReadingFact,
+    fastMode: Fact<boolean> = missingFact(null, null, 'no-source'),
+  ): Pick<AgentState, 'model' | 'effort' | 'fastMode' | 'modelDisplay'> => ({
+    model,
+    effort,
+    fastMode,
+    modelDisplay: modelDisplay(model, effort, fastMode.value),
   });
+
+  /** 構造化 Chat のセッションの今の設定（agentSession.options。iss-00114 D-03）。 */
+  const chatField = (key: 'model' | 'effort' | 'fastMode') => `agentSession.options.current.${key}`;
+  const chatOptionsFacts = (tab: OrcaTab, worker: WorkerLink | null) => {
+    const view = tab.sessionId ? sources.chatOptions.data?.get(tab.sessionId) : undefined;
+    const current = view?.ok ? view.current : null;
+    const missing = <T>(key: 'model' | 'effort' | 'fastMode'): Fact<T> => {
+      if (!tab.sessionId) return missingFact(null, null, 'no-source');
+      const reason =
+        absent('chatOptions') ?? (view === undefined ? 'source-failed' : view.ok ? 'not-provided' : view.missing);
+      return missingFact('chatOptions', chatField(key), reason ?? 'source-failed');
+    };
+    const reading = (key: 'model' | 'effort'): ReadingFact => {
+      const value = current?.[key] ?? null;
+      const readings: Reading[] = value
+        ? [{ value, meaning: 'current-selection', source: 'chatOptions', field: chatField(key) }]
+        : [];
+      if (worker)
+        return readingFact(
+          [...readings, ...launchReadings(worker.dispatchId, key)],
+          launchMissing(worker.dispatchId, key),
+        );
+      return readingFact(readings, missing(key));
+    };
+    const fast = current?.fastMode ?? null;
+    return modelFacts(
+      reading('model'),
+      reading('effort'),
+      fast === null
+        ? missing<boolean>('fastMode')
+        : { value: fast, source: 'chatOptions', field: chatField('fastMode'), missing: null },
+    );
+  };
 
   /** 同じ worktree で、タブの sessionId から作った paneKey と完全に一致し、まだ使われていない ps の行。 */
   const structuredPs = (worktreeId: string, tab: OrcaTab): { paneKey: string; agent: OrcaPsAgent } | null => {
@@ -484,12 +532,7 @@ export function normalizeState(input: NormalizeInput): StateDocument {
         : missingFact(null, null, 'no-source'),
       terminal: missingFact(null, null, 'no-source'),
       worker,
-      model: worker
-        ? readingFact(launchReadings(worker.dispatchId, 'model'), launchMissing(worker.dispatchId, 'model'))
-        : noSource(),
-      effort: worker
-        ? readingFact(launchReadings(worker.dispatchId, 'effort'), launchMissing(worker.dispatchId, 'effort'))
-        : noSource(),
+      ...chatOptionsFacts(tab, worker),
     };
   };
 
@@ -534,8 +577,10 @@ export function normalizeState(input: NormalizeInput): StateDocument {
       parentPaneKey: first([[ps.parentPaneKey, 'worktreePs', 'agents.parentPaneKey']]),
       terminal: missingFact('tabs', 'status', tabsReason ?? 'not-linked'),
       worker: null,
-      model: viaTabs('agentStatus.model', 'no-source', null),
-      effort: viaTabs('agentStatus.providerSession.effort', 'no-source', null),
+      ...modelFacts(
+        viaTabs('agentStatus.model', 'no-source', null),
+        viaTabs('agentStatus.providerSession.effort', 'no-source', null),
+      ),
     });
   }
   agents.sort(
@@ -620,6 +665,11 @@ export function normalizeState(input: NormalizeInput): StateDocument {
     };
   });
 
+  const workerModel = (dispatchId: string): Pick<WorkerState, 'model' | 'effort' | 'modelDisplay'> => {
+    const model = readingFact(launchReadings(dispatchId, 'model'), launchMissing(dispatchId, 'model'));
+    const effort = readingFact(launchReadings(dispatchId, 'effort'), launchMissing(dispatchId, 'effort'));
+    return { model, effort, modelDisplay: modelDisplay(model, effort, null) };
+  };
   const workers: WorkerState[] = (sources.workers.data ?? []).map((w) => ({
     dispatchId: w.dispatchId,
     taskId: w.taskId,
@@ -629,8 +679,7 @@ export function normalizeState(input: NormalizeInput): StateDocument {
     state: first([[w.workerState, 'workers', 'workerState']]),
     dispatchStatus: first([[w.dispatchStatus, 'workers', 'dispatchStatus']]),
     liveness: first([[w.liveness, 'workers', 'projection.liveness.verdict']]),
-    model: readingFact(launchReadings(w.dispatchId, 'model'), launchMissing(w.dispatchId, 'model')),
-    effort: readingFact(launchReadings(w.dispatchId, 'effort'), launchMissing(w.dispatchId, 'effort')),
+    ...workerModel(w.dispatchId),
   }));
 
   const sourceStatus = {} as Record<SourceName, SourceStatus>;
@@ -648,7 +697,7 @@ export function normalizeState(input: NormalizeInput): StateDocument {
   return {
     schema: STATE_SCHEMA,
     generatedAt: new Date(now).toISOString(),
-    stale: SOURCE_NAMES.some((name) => sourceStatus[name].stale),
+    stale: DOCUMENT_STALE_SOURCES.some((name) => sourceStatus[name].stale),
     connection: input.connection,
     orca: input.orca,
     sources: sourceStatus,

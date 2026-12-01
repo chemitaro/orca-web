@@ -15,7 +15,8 @@ export type SourceName =
   | 'runs'
   | 'tasks'
   | 'workers'
-  | 'workerLaunch';
+  | 'workerLaunch'
+  | 'chatOptions';
 
 export const SOURCE_NAMES: readonly SourceName[] = [
   'repos',
@@ -27,6 +28,7 @@ export const SOURCE_NAMES: readonly SourceName[] = [
   'tasks',
   'workers',
   'workerLaunch',
+  'chatOptions',
 ];
 
 export interface SourceError {

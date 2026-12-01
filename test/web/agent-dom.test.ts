@@ -7,6 +7,7 @@ import {
   renderChatRow,
   renderDetail,
   renderDetailMark,
+  renderDetailModel,
   renderMarkdownBody,
 } from '../../web/embed/agent-dom.js';
 import { buildChat } from '../../web/embed/agent-view.js';
@@ -558,4 +559,19 @@ test('T-07：agent-frame.js が写しを1つ持ち、rowOptions に markdown を
   assert.match(render, /markdownCache\.prune\(new Set\(rows\.map\(\(row\) => row\.key\)\)\)/);
   assert.ok(render.indexOf('buildChat(') < render.indexOf('markdownCache.prune('), 'buildChat の後に prune');
   assert.doesNotMatch(frame, /innerHTML|insertAdjacentHTML|outerHTML/);
+});
+
+test('iss-00114 T-08：renderDetailModel は undefined なら空、null は「モデル不明」、値は Orca の文字のまま textContent で描く', () => {
+  const container = new FakeElement('span');
+  renderDetailModel(fakeDocument, container, undefined);
+  assert.equal(container.children.length, 0, '状態を読めるまでは札を出さない');
+  renderDetailModel(fakeDocument, container, null);
+  assert.equal(container.children.length, 1);
+  assert.equal(container.children[0]?.className, 'model-chip model-chip--unknown');
+  assert.equal(container.textContent, 'モデル不明');
+  renderDetailModel(fakeDocument, container, { model: DANGER, effort: 'high', fast: true, basis: 'current' });
+  assert.equal(container.children.length, 1, '描き直しで札は1つ');
+  assert.equal(container.textContent, `${DANGER} · high · fast`);
+  renderDetailModel(fakeDocument, container, undefined);
+  assert.equal(container.children.length, 0);
 });

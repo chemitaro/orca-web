@@ -115,3 +115,27 @@ test('iss-00077 T-03：body の印は送る欄・質問・承認の段を読む�
     /const sendFlow = createSendFlow\(\{ agentId, writer, read, onChange: \(\) => renderSend\(\) \}\);/,
   );
 });
+
+test('iss-00114 T-08：summary の印の後に #detail-model があり、model-chip.css を読み、状態を読むたびに札を描き直す', () => {
+  const summary = /<summary\b[^>]*>([\s\S]*?)<\/summary>/.exec(html)?.[1] ?? '';
+  assert.match(summary, /id="detail-mark"[^>]*><\/span><span\b[^>]*\bid="detail-model"[^>]*><\/span>/);
+  assert.match(html, /<link rel="stylesheet" href="\.\/model-chip\.css" \/>/);
+  assert.match(
+    frame,
+    /renderDetailModel\(document, els\.detailModel, detail \? modelOf\(state, agentId\) : undefined\)/,
+  );
+});
+
+test('iss-00114 T-08：head=compact は題名の行だけを隠し、summary の行（札）を隠さない', () => {
+  const css = readFileSync(new URL('../../web/embed/agent.css', import.meta.url), 'utf8').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
+  const compact = [...css.matchAll(/([^{}]*body\.head-compact[^{}]*)\{([^}]*)\}/g)];
+  assert.ok(compact.length > 0);
+  for (const [, selector, body] of compact) {
+    if (/display:\s*none/.test(body ?? ''))
+      assert.doesNotMatch(selector ?? '', /detail|summary|detail-model|header\s*$/, `${selector} hides the summary`);
+  }
+  assert.match(css, /#detail-model\s*\{[^}]*min-width:\s*0/);
+});

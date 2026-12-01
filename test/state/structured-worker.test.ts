@@ -8,6 +8,7 @@ import { createStateReader, SOURCE_NAMES } from '../../src/orca/read-state.ts';
 import type { CliRecording } from '../../src/orca/replay/recording.ts';
 import { ReplayCliRunner, ReplayRpcTransport } from '../../src/orca/replay/replay.ts';
 import { ReadOnlyRpc } from '../../src/orca/rpc.ts';
+import type { ChatOptionsView } from '../../src/state/chat-options-cache.ts';
 import type { StateDocument } from '../../src/state/model.ts';
 import { type NormalizeSources, normalizeState, type SourceSnapshot } from '../../src/state/normalize.ts';
 import { fact, input as inboxInput, message, task, worktree } from '../inbox/fixture.ts';
@@ -79,13 +80,14 @@ function normalize(
   tabs: OrcaTabSnapshot[],
   workers: OrcaWorker[],
   launches = new Map<string, OrcaLaunch>(),
+  chatOptions: SourceSnapshot<ReadonlyMap<string, ChatOptionsView>> = snap(new Map()),
 ): StateDocument {
   const empty = Object.fromEntries(SOURCE_NAMES.map((name) => [name, snap([])])) as unknown as NormalizeSources;
   return normalizeState({
     now: NOW,
     connection: { state: 'connected', reason: null, checkedAt: new Date(NOW).toISOString() },
     orca: null,
-    sources: { ...empty, workerLaunch: snap(launches), tabs: snap(tabs), workers: snap(workers) },
+    sources: { ...empty, workerLaunch: snap(launches), tabs: snap(tabs), workers: snap(workers), chatOptions },
   });
 }
 
@@ -328,7 +330,7 @@ test('iss-00068 T-02: 結ばれた Gemini の chat-tab に起動の値がない�
   }
 });
 
-test('iss-00068 T-02: worker を一意に結べない chat-tab の値は no-source', () => {
+test('iss-00068 T-02: worker を一意に結べない chat-tab の値は起動の値を使わず、今の設定（iss-00114。まだ読めていなければ source-failed）', () => {
   const launch = {
     effective: { agent: 'antigravity', model: 'gemini-3.8-flash-low', effort: 'low' },
     requested: null,
@@ -350,9 +352,9 @@ test('iss-00068 T-02: worker を一意に結べない chat-tab の値は no-sour
     for (const key of ['model', 'effort'] as const) {
       assert.deepEqual(agent[key], {
         value: null,
-        source: null,
-        field: null,
-        missing: 'no-source',
+        source: 'chatOptions',
+        field: `agentSession.options.current.${key}`,
+        missing: 'source-failed',
         meaning: null,
         readings: [],
       });
@@ -413,4 +415,138 @@ test('T-05: 結んだ chat-tab の Dispatch の質問は、その chat-tab の�
     (s) => s.items,
   );
   assert.deepEqual(beforeItems.map((i) => i.id).sort(), ['agent:chat:t', 'question:q-1']);
+});
+
+// --- 構造化 Chat の今の設定（iss-00114 T-04） ---
+
+const current = (model: string | null, effort: string | null, fastMode: boolean | null = false): ChatOptionsView => ({
+  ok: true,
+  current: { model, effort, fastMode },
+  missing: null,
+});
+const optionsOf = (view: ChatOptionsView) => snap(new Map([[SESSION, view]]));
+const currentReading = (key: 'model' | 'effort', value: string) => ({
+  value,
+  meaning: 'current-selection',
+  source: 'chatOptions',
+  field: `agentSession.options.current.${key}`,
+});
+
+test('iss-00114 T-04: 構造化 Chat の頂点の model・effort は今の選択（agentSession.options.current.*）', () => {
+  const doc = normalize(
+    [{ worktreeId: 'wt-a', tabs: [chat('t')] }],
+    [],
+    new Map(),
+    optionsOf(current('claude-opus-5-5', 'medium', false)),
+  );
+  const agent = doc.agents.find((a) => a.id === 'chat:t');
+  assert.ok(agent);
+  for (const [key, value] of [
+    ['model', 'claude-opus-5-5'],
+    ['effort', 'medium'],
+  ] as const) {
+    const head = currentReading(key, value);
+    assert.deepEqual(agent[key], { ...head, missing: null, readings: [head] });
+  }
+  assert.deepEqual(agent.fastMode, {
+    value: false,
+    source: 'chatOptions',
+    field: 'agentSession.options.current.fastMode',
+    missing: null,
+  });
+  assert.deepEqual(agent.modelDisplay, { model: 'claude-opus-5-5', effort: 'medium', fast: false, basis: 'current' });
+});
+
+test('iss-00114 T-04: worker の構造化 Chat は先頭が current-selection、後に launch-resolved', () => {
+  const launches = new Map([
+    ['d-1', { effective: { agent: 'claude', model: 'opus', effort: 'high' }, requested: null }],
+  ]);
+  const doc = normalize(
+    [{ worktreeId: 'wt-a', tabs: [chat('t')] }],
+    [orcaWorker('d-1')],
+    launches,
+    optionsOf(current('claude-opus-5-5', 'medium')),
+  );
+  const agent = doc.agents.find((a) => a.id === 'chat:t');
+  assert.ok(agent);
+  assert.deepEqual(
+    agent.model.readings.map((r) => [r.meaning, r.value]),
+    [
+      ['current-selection', 'claude-opus-5-5'],
+      ['launch-resolved', 'opus'],
+    ],
+  );
+  assert.deepEqual(
+    agent.effort.readings.map((r) => [r.meaning, r.value]),
+    [
+      ['current-selection', 'medium'],
+      ['launch-resolved', 'high'],
+    ],
+  );
+  assert.equal(agent.model.value, 'claude-opus-5-5');
+  // worker の行は起動の値から作る。
+  assert.deepEqual(doc.workers.find((w) => w.dispatchId === 'd-1')?.modelDisplay, {
+    model: 'opus',
+    effort: 'high',
+    fast: null,
+    basis: 'launch',
+  });
+});
+
+test('iss-00114 T-04: 読めないときの missing（source-failed・invalid-value・source-unavailable・not-provided）', () => {
+  const cases: [SourceSnapshot<ReadonlyMap<string, ChatOptionsView>>, string, string][] = [
+    [snap(new Map()), 'source-failed', 'source-failed'],
+    [optionsOf({ ok: false, current: null, missing: 'source-failed' }), 'source-failed', 'source-failed'],
+    [optionsOf({ ok: false, current: null, missing: 'invalid-value' }), 'invalid-value', 'invalid-value'],
+    [
+      optionsOf({ ok: false, current: null, missing: 'source-unavailable' }),
+      'source-unavailable',
+      'source-unavailable',
+    ],
+    [optionsOf(current(null, 'medium')), 'not-provided', 'present'],
+    [optionsOf(current(null, null)), 'not-provided', 'not-provided'],
+    [
+      {
+        data: null,
+        fetchedAt: NOW,
+        lastSuccessAt: null,
+        error: { kind: 'unavailable', message: 'x' },
+        truncated: false,
+        intervalMs: 5000,
+      },
+      'source-unavailable',
+      'source-unavailable',
+    ],
+  ];
+  for (const [options, model, effort] of cases) {
+    const doc = normalize([{ worktreeId: 'wt-a', tabs: [chat('t')] }], [], new Map(), options);
+    const agent = doc.agents.find((a) => a.id === 'chat:t');
+    assert.ok(agent);
+    assert.equal(agent.model.value, null);
+    assert.equal(agent.model.missing, model, JSON.stringify(options.data && [...options.data]));
+    assert.equal(agent.model.source, 'chatOptions');
+    assert.equal(agent.model.field, 'agentSession.options.current.model');
+    if (effort === 'present') assert.equal(agent.effort.value, 'medium');
+    else assert.equal(agent.effort.missing, effort);
+  }
+});
+
+test('iss-00114 T-04: worker の構造化 Chat で今の選択がなければ、起動の値と今の launchMissing を使う', () => {
+  const doc = normalize(
+    [{ worktreeId: 'wt-a', tabs: [chat('t')] }],
+    [orcaWorker('d-1')],
+    new Map(),
+    optionsOf({ ok: false, current: null, missing: 'source-failed' }),
+  );
+  const agent = doc.agents.find((a) => a.id === 'chat:t');
+  assert.equal(agent?.model.source, 'workerLaunch');
+  assert.equal(agent?.model.missing, 'source-failed');
+});
+
+test('iss-00114: 端末のタブと untabbed は fastMode が no-source で、modelDisplay は今の値から', () => {
+  const doc = normalize([{ worktreeId: 'wt-a', tabs: [terminal('t1', 'term-1')] }], []);
+  const agent = doc.agents.find((a) => a.kind === 'terminal-tab');
+  assert.ok(agent);
+  assert.equal(agent.fastMode.missing, 'no-source');
+  assert.deepEqual(agent.modelDisplay, { model: null, effort: null, fast: null, basis: null });
 });

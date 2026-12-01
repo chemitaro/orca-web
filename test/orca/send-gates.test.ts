@@ -131,6 +131,7 @@ test('読む許可は SendRpc の中だけで広げ、未許可の RPC を送ら
     'session.tabs.listAll',
     'nativeChat.readSession',
     'agentSession.history',
+    'agentSession.options',
   ]);
   for (const method of [
     ...READ_METHODS,

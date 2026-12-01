@@ -410,6 +410,8 @@ test('部品のファイルは固定の対応だけで返り、ほかのパス�
       ['/embed/open-control.js', 'text/javascript; charset=utf-8'],
       ['/embed/open-control-view.js', 'text/javascript; charset=utf-8'],
       ['/embed/open-control.css', 'text/css; charset=utf-8'],
+      ['/embed/model-chip.js', 'text/javascript; charset=utf-8'],
+      ['/embed/model-chip.css', 'text/css; charset=utf-8'],
       ['/embed/markdown.js', 'text/javascript; charset=utf-8'],
       ['/embed/markdown-dom.js', 'text/javascript; charset=utf-8'],
     ]) {
@@ -423,6 +425,8 @@ test('部品のファイルは固定の対応だけで返り、ほかのパス�
       '/embed/open-control.js',
       '/embed/open-control-view.js',
       '/embed/open-control.css',
+      '/embed/model-chip.js',
+      '/embed/model-chip.css',
       '/embed/markdown.js',
       '/embed/markdown-dom.js',
     ]) {

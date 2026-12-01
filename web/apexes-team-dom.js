@@ -2,6 +2,7 @@
 // 文字はすべて textContent で入れ、HTML として解かない（innerHTML を使わない）。開閉は <details>。
 // 履歴の帯の四角は button（data-team-target）で、押すと revealTeamNode がまとめを開いてその節を返す。
 import { attentionMarks, newTabLink } from './apexes-dom.js';
+import { modelChip } from './embed/model-chip.js';
 
 /** 字下げの段の上限（それより深い節は同じ字下げ）。 */
 const DEPTH_MAX = 6;
@@ -17,15 +18,21 @@ function depthClass(depth) {
   return `team-depth-${Math.min(Math.max(Number(depth) || 1, 1), DEPTH_MAX)}`;
 }
 
+/** 節は2行（iss-00114 D-07）：1行目（team-line）に状態・印・モデルの札・経過、2行目に題名のリンクか文字。 */
 function renderNode(doc, row) {
   const li = make(doc, 'li', null, `team-node ${depthClass(row.depth)}`);
   li.dataset.teamKey = row.key;
-  li.append(
+  const line = make(doc, 'span', null, 'team-line');
+  line.append(
     make(doc, 'span', row.statusLabel, `team-mark team-mark--${row.status}`),
     ...attentionMarks(doc, row.marks),
+    modelChip(doc, row.model),
   );
-  li.append(row.href ? newTabLink(doc, row.href, row.title, 'team-title') : make(doc, 'span', row.title, 'team-title'));
-  if (row.elapsed) li.append(make(doc, 'span', row.elapsed, 'team-elapsed'));
+  if (row.elapsed) line.append(make(doc, 'span', row.elapsed, 'team-elapsed'));
+  li.append(
+    line,
+    row.href ? newTabLink(doc, row.href, row.title, 'team-title') : make(doc, 'span', row.title, 'team-title'),
+  );
   return li;
 }
 

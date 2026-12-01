@@ -45,6 +45,14 @@ export const expectedState = {
     tasks: source,
     workers: source,
     workerLaunch: source,
+    // 読む口を渡していない（録画の再生）ので読まない。文書の stale には入れない（iss-00114）。
+    chatOptions: {
+      fetchedAt: iso(40),
+      lastSuccessAt: null,
+      stale: true,
+      truncated: false,
+      error: { kind: 'unavailable', message: 'chat options reader not configured' },
+    },
   },
   repos: [
     {
@@ -127,8 +135,10 @@ export const expectedState = {
       parentPaneKey: m(null, null, 'no-source'),
       terminal: m(null, null, 'no-source'),
       worker: null,
-      model: noReading(null, null, 'no-source'),
-      effort: noReading(null, null, 'no-source'),
+      model: noReading('chatOptions', 'agentSession.options.current.model', 'source-unavailable'),
+      effort: noReading('chatOptions', 'agentSession.options.current.effort', 'source-unavailable'),
+      fastMode: m('chatOptions', 'agentSession.options.current.fastMode', 'source-unavailable'),
+      modelDisplay: { model: null, effort: null, fast: null, basis: null },
     },
     {
       id: 'uuid-40:uuid-41',
@@ -149,6 +159,8 @@ export const expectedState = {
       worker: null,
       model: noReading(null, null, 'no-source'),
       effort: noReading(null, null, 'no-source'),
+      fastMode: m(null, null, 'no-source'),
+      modelDisplay: { model: null, effort: null, fast: null, basis: null },
     },
     {
       id: 'uuid-10:uuid-11',
@@ -169,6 +181,8 @@ export const expectedState = {
       worker: null,
       model: noReading('tabs', 'agentStatus.model', 'not-provided'),
       effort: readingFact([r('high', 'current-selection', 'tabs', 'agentStatus.providerSession.effort')]),
+      fastMode: m(null, null, 'no-source'),
+      modelDisplay: { model: null, effort: 'high', fast: null, basis: 'current' },
     },
     {
       id: 'uuid-20:uuid-21',
@@ -189,6 +203,8 @@ export const expectedState = {
       worker: null,
       model: noReading('tabs', 'agentStatus.model', 'not-provided'),
       effort: noReading(null, null, 'no-source'),
+      fastMode: m(null, null, 'no-source'),
+      modelDisplay: { model: null, effort: null, fast: null, basis: null },
     },
     {
       id: 'uuid-50:uuid-51',
@@ -212,6 +228,8 @@ export const expectedState = {
         r('xhigh', 'current-selection', 'tabs', 'agentStatus.providerSession.effort'),
         ...launch('effort', 'high'),
       ]),
+      fastMode: m(null, null, 'no-source'),
+      modelDisplay: { model: 'claude-opus-5-5', effort: 'xhigh', fast: null, basis: 'launch' },
     },
     {
       id: 'uuid-30:uuid-31',
@@ -232,6 +250,8 @@ export const expectedState = {
       worker: null,
       model: noReading('tabs', 'agentStatus.model', 'not-provided'),
       effort: noReading('tabs', 'agentStatus.providerSession.effort', 'not-provided'),
+      fastMode: m(null, null, 'no-source'),
+      modelDisplay: { model: null, effort: null, fast: null, basis: null },
     },
   ],
   runs: [
@@ -299,6 +319,7 @@ export const expectedState = {
       liveness: f('live', 'workers', 'projection.liveness.verdict'),
       model: readingFact(launch('model', 'claude-opus-5-5')),
       effort: readingFact(launch('effort', 'high')),
+      modelDisplay: { model: 'claude-opus-5-5', effort: 'high', fast: null, basis: 'launch' },
     },
     {
       dispatchId: 'ctx_hex-6',
@@ -311,6 +332,7 @@ export const expectedState = {
       liveness: f('exited', 'workers', 'projection.liveness.verdict'),
       model: noReading('workerLaunch', 'startOptions.launch.effective.model', 'not-fetched'),
       effort: noReading('workerLaunch', 'startOptions.launch.effective.effort', 'not-fetched'),
+      modelDisplay: { model: null, effort: null, fast: null, basis: null },
     },
   ],
 };
