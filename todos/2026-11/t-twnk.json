@@ -3,9 +3,9 @@
   "id": "t-twnk",
   "title": "orca-web の「Orca で開く」を、クライアントの PC と Safari で確かめる（iss-00047 の残り）",
   "kind": "checklist",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-11-20T02:40:03Z",
-  "updated_at": "2026-11-20T02:40:03Z",
+  "updated_at": "2026-12-10T16:05:23Z",
   "origin": {
     "by": "agent",
     "role": "統括"
@@ -29,21 +29,42 @@
     {
       "id": "t-twnk.1",
       "title": "クライアントの PC（ホストの Orca に接続中）で SpecDock の『Orca で開く』を押すと、そのクライアントの Orca が切り替わり、ホストの画面は動かない",
-      "status": "open",
+      "status": "done",
       "created_at": "2026-11-20T02:40:03Z",
-      "updated_at": "2026-11-20T02:40:03Z",
-      "resolution": null
+      "updated_at": "2026-12-10T16:05:23Z",
+      "resolution": {
+        "at": "2026-12-10T16:05:23Z",
+        "by": "agent",
+        "role": "統括",
+        "choice": null,
+        "note": "本人 2026-12-11：「別件のヒューマンタスクですね。これ確認済みです。完了にしておいてください。」",
+        "record": "/Users/iwasawayuuta/.claude/projects/-Volumes-990p2t-workspace-company-os-tools-spec-dock/1ea56ca7-84ce-43bd-a2a9-3f013f8a4564.jsonl"
+      }
     },
     {
       "id": "t-twnk.2",
       "title": "Safari で SpecDock の詳細の欄の『Orca で開く』を押すと、orca:// で Orca が前面に出る",
-      "status": "open",
+      "status": "done",
       "created_at": "2026-11-20T02:40:03Z",
-      "updated_at": "2026-11-20T02:40:03Z",
-      "resolution": null
+      "updated_at": "2026-12-10T16:05:23Z",
+      "resolution": {
+        "at": "2026-12-10T16:05:23Z",
+        "by": "agent",
+        "role": "統括",
+        "choice": null,
+        "note": "本人 2026-12-11：「別件のヒューマンタスクですね。これ確認済みです。完了にしておいてください。」",
+        "record": "/Users/iwasawayuuta/.claude/projects/-Volumes-990p2t-workspace-company-os-tools-spec-dock/1ea56ca7-84ce-43bd-a2a9-3f013f8a4564.jsonl"
+      }
     }
   ],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-10T16:05:23Z",
+    "by": "agent",
+    "role": "統括",
+    "choice": null,
+    "note": "本人 2026-12-11：「別件のヒューマンタスクですね。これ確認済みです。完了にしておいてください。」",
+    "record": "/Users/iwasawayuuta/.claude/projects/-Volumes-990p2t-workspace-company-os-tools-spec-dock/1ea56ca7-84ce-43bd-a2a9-3f013f8a4564.jsonl"
+  },
   "history": [
     {
       "at": "2026-11-20T02:40:03Z",
@@ -52,6 +73,33 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-10T16:05:23Z",
+      "by": "agent",
+      "role": "統括",
+      "action": "subtask_done",
+      "target": "t-twnk.1",
+      "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-10T16:05:23Z",
+      "by": "agent",
+      "role": "統括",
+      "action": "subtask_done",
+      "target": "t-twnk.2",
+      "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-10T16:05:23Z",
+      "by": "agent",
+      "role": "統括",
+      "action": "done",
+      "target": null,
+      "note": "本人 2026-12-11：「別件のヒューマンタスクですね。これ確認済みです。完了にしておいてください。」",
       "fields": []
     }
   ]
