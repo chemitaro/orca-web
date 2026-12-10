@@ -110,7 +110,7 @@ failures: {
 			次のときは R-01 の付け替えをせず、R-02 の値にする（推測で結ばない。利用者の決定 D3）。
 			- 今の統括が決まらない（R-03）、要約のエージェントにいない、子自身。
 			- Run の今の世代、task の世代のどちらかが数でない（読めない・ない）。
-			- 状態の文書の取得元 `runs`・`tasks`・`workers` のどれかが stale、または接続が connected でない。
+			- 状態の文書の取得元 `runs`・`tasks`・`workers`・`tabs`・`worktreePs` のどれかが stale、または接続が connected でない（子の worker・`parentPaneKey`・エージェントの有無は `tabs`・`worktreePs` から来るので、それが古いと閉じたタブを根拠に今の統括を決めてしまう）。
 			- task が状態の文書にない。
 			"""
 	}

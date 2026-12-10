@@ -24,7 +24,7 @@ design: {
 		text: """
 			純粋な関数 `commandParentResolver(state: StateDocument, extras: OrchestrationExtras | null): (agent: AgentState) => AgentParent | null` を置く。
 			1. Orca の親：今の `parentResolver` をこのファイルへ移し `orcaParentResolver(agents)` とする（規則は変えない。`build.ts` からは使わなくなる）。
-			2. 付け替えてよいか（読みの鮮度）：`extras` が null、`state.connection.state !== 'connected'`、`state.sources.runs`・`tasks`・`workers` のどれかの `stale` が真なら、付け替えを一切せず Orca の親を返す関数にする（F-01）。
+			2. 付け替えてよいか（読みの鮮度）：`extras` が null、`state.connection.state !== 'connected'`、`state.sources.runs`・`tasks`・`workers`・`tabs`・`worktreePs` のどれかの `stale` が真なら、付け替えを一切せず Orca の親を返す関数にする（F-01）。
 			3. 引き：`tasks = state.tasks` の id → task、`agents` の id → agent。task の世代 `extras.tasks.get(id)?.generation`、Run の今の世代 `extras.runs.get(runId)?.generation`。どちらも `Number.isInteger` のときだけ数として使う。
 			4. 今の統括（R-03）：状態の文書の各エージェントのうち、`worker.runId`・`worker.taskId` があり、その task が状態の文書にあって `parentId.value === null`、task の世代と Run の今の世代が数で等しいものについて、Orca の親（1.）が `id` を持つなら、その id を Run ごとの集合に入れる。集合の大きさがちょうど1なら、その id を Run の今の統括にする。0 か 2 以上なら決まらない。
 			5. 返す関数：`base = orcaParent(agent)`。次のどれかなら `base` を返す：`agent.parentPaneKey.value === null`、`agent.worker` がない・`runId` か `taskId` がない、task が状態の文書にない、`parentId.value !== null`、世代のどちらかが数でない、task の世代 ≥ Run の今の世代、今の統括が決まらない、今の統括の id が `agent.id` と同じ、今の統括のエージェントが `agents` にない。ほかは `{ id: 統括の id, worktreeId: 統括の worktreeId }` を返す。
