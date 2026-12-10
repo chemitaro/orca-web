@@ -13,10 +13,14 @@ ID: "iss-00116"
 ## Outcome
 
 - S-01（748ffe25b2fa228769195b0772e7bff41fb4e63b）親の解決を純粋な関数として実装した。
+- S-02（a5eeb138a8c7cdf45ee08511bbf1fa0b880b380c）要約の計算と HTTP の入口に組み込み、状態・頂点・Run の読みを従来どおりにした。
+- S-03（983ef4d9b316fdd6e4658559c0143d98854ef7f4）README.md と AGENTS.md に要約の親の規則を記載した。
 
 ## Verification
 
 - 基準 9f37c8702be6ccf08c0b0b9356add023192112a0、Node 24.21.0。npm run lint 成功（既存の test/web/approval-dom.test.ts:184 の info 1 件）、npm test 1478 件成功・失敗なし、npm run build 成功。S-01 は T-01 と T-04 の失敗を再現後、node --test test/summary/{command-parent,build}.test.ts が14件成功、変更ファイルの Biome と tsc が成功。
+- S-02 は T-05・T-06 が旧統括を返すことを確認してから実装した。変更ファイルの Biome と tsc、npm test（1485 件成功、失敗・スキップなし）が成功。CORS・no-store、要約の項目、状態・頂点・Run の応答も試験で確認した。
+- S-03（T-07）は R-01〜R-03・F-01 と文書の差分を照合し、npm run lint は基準と同じ既存の info 1 件で成功。
 
 ## Residual Risks / Follow-ups
 
