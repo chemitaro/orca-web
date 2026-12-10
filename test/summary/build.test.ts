@@ -1,8 +1,37 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { emptyExtras } from '../../src/apex/extras.ts';
 import { agentMark } from '../../src/inbox/classify.ts';
 import { buildWorktreeSummary } from '../../src/summary/build.ts';
-import { agent, fact, input, repo, STARTED, worktree } from '../inbox/fixture.ts';
+import { agent, fact, input, repo, STARTED, task, worker, worktree } from '../inbox/fixture.ts';
+
+test('T-05：内部の世代を使って親だけを付け替え、同じ要約にある worktree を指す', () => {
+  const extras = emptyExtras();
+  extras.runs.set('run-a', { generation: 2 });
+  extras.tasks.set('old-task', { generation: 1, paneKey: null });
+  extras.tasks.set('new-task', { generation: 2, paneKey: null });
+  const state = input({
+    worktrees: [worktree(), worktree({ id: 'wt-new' })],
+    agents: [
+      agent('old-coordinator'),
+      agent('new-coordinator', { worktreeId: 'wt-new' }),
+      agent('old-worker', { parentPaneKey: fact('old-coordinator'), worker: worker({ taskId: 'old-task' }) }),
+      agent('new-worker', { parentPaneKey: fact('new-coordinator'), worker: worker({ taskId: 'new-task' }) }),
+    ],
+    tasks: [task({ id: 'old-task' }), task({ id: 'new-task' })],
+  }).state;
+
+  const expected = buildWorktreeSummary(state);
+  assert.deepEqual(buildWorktreeSummary(state, { extras: null }), expected);
+  const oldWorker = expected.worktrees.flatMap((worktree) => worktree.agents).find(({ id }) => id === 'old-worker');
+  assert.ok(oldWorker);
+  assert.deepEqual(oldWorker.parent, { id: 'old-coordinator', worktreeId: 'wt-a' });
+  oldWorker.parent = { id: 'new-coordinator', worktreeId: 'wt-new' };
+  const summary = buildWorktreeSummary(state, { extras });
+  assert.deepEqual(summary, expected);
+  assert.ok(summary.worktrees.some(({ id }) => id === 'wt-new'));
+  assert.doesNotMatch(JSON.stringify(summary), /paneKey|run-a|generation/i);
+});
 
 test('agentMark は既知の状態、スリープ、不明を受け箱と共通に分類する', () => {
   for (const state of ['working', 'blocked', 'waiting', 'done']) {

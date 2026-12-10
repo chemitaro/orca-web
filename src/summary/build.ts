@@ -1,6 +1,8 @@
+import type { OrchestrationExtras } from '../apex/extras.ts';
 import { agentMark, agentWorkingMode, findIssue } from '../inbox/classify.ts';
-import type { AgentState, StateDocument } from '../state/model.ts';
-import type { AgentParent, WorktreeSummary, WorktreeSummaryDocument } from './model.ts';
+import type { StateDocument } from '../state/model.ts';
+import { commandParentResolver } from './command-parent.ts';
+import type { WorktreeSummary, WorktreeSummaryDocument } from './model.ts';
 
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -9,29 +11,12 @@ function compareText(a: string, b: string): number {
 export interface SummaryOptions {
   /** orca-web が初めて見たときの状態の始まりの時刻（`FirstSeenStartTimes` の表）。 */
   firstSeen?: ReadonlyMap<string, string>;
-}
-
-/** 子の parentPaneKey と paneKey が完全に一致する、自分でないエージェントがちょうど1つのときだけ結ぶ。 */
-function parentResolver(agents: readonly AgentState[]): (agent: AgentState) => AgentParent | null {
-  const byPane = new Map<string, AgentState[]>();
-  for (const agent of agents) {
-    if (agent.paneKey === null) continue;
-    const list = byPane.get(agent.paneKey);
-    if (list) list.push(agent);
-    else byPane.set(agent.paneKey, [agent]);
-  }
-  return (agent) => {
-    const key = agent.parentPaneKey.value;
-    if (key === null) return null;
-    const matches = byPane.get(key) ?? [];
-    const only = matches.length === 1 ? matches[0] : undefined;
-    return only && only !== agent ? { id: only.id, worktreeId: only.worktreeId } : { id: null, worktreeId: null };
-  };
+  extras?: OrchestrationExtras | null;
 }
 
 export function buildWorktreeSummary(state: StateDocument, options: SummaryOptions = {}): WorktreeSummaryDocument {
   const worktrees = new Map<string, WorktreeSummary>();
-  const parentOf = parentResolver(state.agents);
+  const parentOf = commandParentResolver(state, options.extras ?? null);
   for (const agent of state.agents) {
     let summary = worktrees.get(agent.worktreeId);
     if (!summary) {

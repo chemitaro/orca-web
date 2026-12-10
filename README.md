@@ -115,7 +115,9 @@ const summary = await res.json();
 - `since` はその状態になった時刻（ISO 8601）。作業を終えてからの待ち時間の起点に使える。
 - `elapsedFrom` と `elapsedBasis` は経過の時間の起点。`since` があればそれ（`state`：その状態になってから）。スリープと不明で `since` がなければ、その worktree の最後の活動の時刻（`worktree-activity`）。どちらもなければ null。
 - `main` は、その worktree がリポジトリの main の worktree か（Orca の `isMainWorktree`）。分からなければ null。
-- `parent` は指揮の親。Orca の `worktree ps` の `parentPaneKey` が指すエージェント（その `paneKey` を持つ、自分でないエージェントがちょうど1つ）の `id` と、そのいる worktree の `worktreeId`（同じ要約の `worktrees[].id`）。Orca が親を出していなければ null。親を出しているのに見えない（一致がない、2つ以上ある）ときは `{ id: null, worktreeId: null }`。推測で結ばない。
+- `parent` は今の指揮上の親の `id` と、親のいる `worktreeId`（同じ要約の `worktrees[].id`）。通常は、Orca の `parentPaneKey` と一致する `paneKey` を持つエージェントがちょうど1つで、自分自身でなければ、そのエージェントを親にする。Orca が親を出していなければ null。親を出していても候補がいない、複数ある、または自分自身なら `{ id: null, worktreeId: null }`。
+  - 統括の引継ぎで Run の世代が進んだ後は、Orca が親を出している前の世代の root の task の子を、完了した子も含めて今の統括に結ぶ。同じ Run の今の世代の root の task の子が Orca で結ばれている親がちょうど1つに定まれば、そのエージェントを今の統括とする。
+  - 今の世代の子がまだいないかタブが閉じたなどで統括が決まらない、統括が子自身、世代などの値が欠ける、Orca に接続できない、または `runs`・`tasks`・`workers`・`tabs`・`worktreePs` の読みが古い場合は Orca の親のまま。今の世代の子と入れ子の task の子も Orca の親のまま。
 - `startedAt` は状態が変わっても動かない開始の時刻（ISO 8601）。Orca の端末のタブの `firstStateStartedAt`（なければ状態の履歴の先頭）、それがない構造化 Chat などは orca-web が初めて見たときの状態の始まりの時刻（orca-web を立て直すと覚え直す）。どちらもなければ null。
 - 会話や連絡の本文、タブの題名、最後の一言は返さない。Orca に届かないときも 200 で、`stale` と `connection.state` で示す。
 
