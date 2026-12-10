@@ -865,8 +865,10 @@ export function createAppHandler(options: AppOptions = {}): (req: IncomingMessag
             return;
           }
           options.poller.noteViewer();
-          const snapshot = await options.poller.snapshot();
-          sendJson(res, 200, buildWorktreeSummary(snapshot, { firstSeen: firstSeen.observe(snapshot) }), access);
+          const { state, extras } = options.poller.snapshotWithExtras
+            ? await options.poller.snapshotWithExtras()
+            : { state: await options.poller.snapshot(), extras: null };
+          sendJson(res, 200, buildWorktreeSummary(state, { firstSeen: firstSeen.observe(state), extras }), access);
           return;
         }
         if (pathname === '/api/state') {

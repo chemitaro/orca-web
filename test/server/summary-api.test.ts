@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import { emptyExtras } from '../../src/apex/extras.ts';
 import { type AppOptions, createAppServer } from '../../src/server/app.ts';
 import type { WorktreeSummaryDocument } from '../../src/summary/model.ts';
-import { agent, fact, input } from '../inbox/fixture.ts';
+import { agent, fact, input, NOW, task, worker } from '../inbox/fixture.ts';
+import { run } from '../runs/fixture.ts';
 
 async function withApp(
   options: AppOptions,
@@ -77,6 +79,75 @@ test('要約は共有の状態から作り、見る人を記録し stale を保�
       assert.equal(views, 2);
     },
   );
+});
+
+test('T-06：要約の道だけが内部の値で親を付け替え、内部の値がない口も使える', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const older = worker({ taskId: 'older', dispatchId: 'older-dispatch', terminalHandle: 'term-older' });
+  const newer = worker({ taskId: 'newer', dispatchId: 'newer-dispatch', terminalHandle: 'term-newer' });
+  const state = input({
+    runs: [run({ coordinatorHandle: 'term-old' })],
+    tasks: [task({ id: 'older' }), task({ id: 'newer' })],
+    workers: [older, newer],
+    agents: [
+      agent('old', { terminalHandle: 'term-old' }),
+      agent('new', { terminalHandle: 'term-new' }),
+      agent('older', { parentPaneKey: fact('old'), terminalHandle: 'term-older', worker: older }),
+      agent('newer', { parentPaneKey: fact('new'), terminalHandle: 'term-newer', worker: newer }),
+    ],
+  }).state;
+  const extras = emptyExtras();
+  extras.runs.set('run-a', { generation: 2 });
+  extras.tasks.set('older', { generation: 1, paneKey: null });
+  extras.tasks.set('newer', { generation: 2, paneKey: null });
+  const source = { noteViewer() {}, snapshot: async () => state };
+  const withExtras = { ...source, snapshotWithExtras: async () => ({ state, extras, generation: 1 }) };
+  const origin = 'http://127.0.0.1:47800';
+  const paths = ['/api/state', '/api/apexes', '/api/runs', '/api/runs/run-a/tree'];
+  const workerSummary = (doc: WorktreeSummaryDocument) =>
+    doc.worktrees.flatMap(({ agents }) => agents).find(({ id }) => id === 'older');
+
+  for (const [poller, parentId] of [
+    [source, 'old'],
+    [withExtras, 'new'],
+  ] as const) {
+    await withApp({ readOrigins: [origin], poller, runs: withExtras }, async (send) => {
+      const before = [];
+      for (const path of paths) {
+        const reply = await send(path);
+        assert.equal(reply.status, 200, path);
+        before.push(reply.json());
+      }
+      assert.deepEqual(before[0], state);
+
+      const reply = await send(undefined, 'GET', { origin });
+      assert.equal(reply.status, 200);
+      assert.equal(reply.headers['access-control-allow-origin'], origin);
+      assert.equal(reply.headers['cache-control'], 'no-store');
+      const doc = reply.json<WorktreeSummaryDocument>();
+      assert.equal(doc.schema, 'orca-web.worktree-summary/v1');
+      assert.deepEqual(workerSummary(doc)?.parent, { id: parentId, worktreeId: 'wt-a' });
+      assert.deepEqual(Object.keys(workerSummary(doc) ?? {}).sort(), [
+        'agentType',
+        'detail',
+        'elapsedBasis',
+        'elapsedFrom',
+        'id',
+        'mark',
+        'parent',
+        'since',
+        'startedAt',
+        'workingMode',
+      ]);
+      assert.doesNotMatch(reply.text, /paneKey|run-a|generation/i);
+
+      for (const [index, path] of paths.entries()) {
+        const after = await send(path);
+        assert.equal(after.status, 200, path);
+        assert.deepEqual(after.json(), before[index], path);
+      }
+    });
+  }
 });
 
 test('許したオリジンだけに GET と OPTIONS の CORS を返す', async () => {
