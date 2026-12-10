@@ -15,3 +15,9 @@ ID: "iss-00116"
 ## Verification
 
 ## Residual Risks / Follow-ups
+
+## レビュー記録
+
+- 仕様のレビュー（spec-review、standard、主レーンだけ）：2026-12-11、2回目で合格（P0 0・P1 0・P2 0・P3 0）。レビュアー：OpenAI gpt-6.2-sol / high（review-run、1回目と同じセッションの続き）。対象の orca-web の HEAD：9f37c8702be6ccf08c0b0b9356add023192112a0。
+  - 合格した文書の sha256：requirement `9d64a8b77039642dd48cec0acb7029d6da7d815c83945ea7bbc8622be9e98b9b`、design `9df28e92140c4b4ea236f66d1c3645a77a8cdb4a0dba5d65947745fcb91550f2`、plan `f59cd589a86f6471c01086f1d2ae3bedd599a9c73bc39afa68e7c2fab3acbf31`
+  - 結果：orca-web の `.workbench/spec-review/iss-00116/round-2.json`（検査 `round-2.check.json`）。1回目の指摘（P1 1：付け替えの前提の鮮度に tabs・worktreePs が抜けていた、P2 1：実機確認で世代を確かめる手順がない）は直した（`review-response.md`）。
