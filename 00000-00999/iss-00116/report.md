@@ -12,7 +12,11 @@ ID: "iss-00116"
 
 ## Outcome
 
+- S-01（748ffe25b2fa228769195b0772e7bff41fb4e63b）親の解決を純粋な関数として実装した。
+
 ## Verification
+
+- 基準 9f37c8702be6ccf08c0b0b9356add023192112a0、Node 24.21.0。npm run lint 成功（既存の test/web/approval-dom.test.ts:184 の info 1 件）、npm test 1478 件成功・失敗なし、npm run build 成功。S-01 は T-01 と T-04 の失敗を再現後、node --test test/summary/{command-parent,build}.test.ts が14件成功、変更ファイルの Biome と tsc が成功。
 
 ## Residual Risks / Follow-ups
 
