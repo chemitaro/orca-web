@@ -668,7 +668,20 @@ test('T-12 AC1・2：選びの解除・別の頂点・メンバーへの切替�
   gone.at(20_000);
   gone.fire();
   assert.equal(gone.timeouts(), 0);
-  // 利用者の操作（選び直し・メンバー・下書き・pagehide）。
+  // pagehide：元の復元の保留を捨て、履歴の復帰で作った枠も元の復元によるものとして予約しない（D-01）。
+  const hidden = restore();
+  hidden.hold.started();
+  hidden.hold.abandon();
+  assert.equal(hidden.hold.holding(), false);
+  assert.equal(hidden.timers[0]?.cancelled, true);
+  hidden.hold.observe(AGENT, list(item()));
+  assert.equal(hidden.hold.frameCreated(), false, 'pagehide の後の最初の枠は予約しない');
+  assert.equal(hidden.hold.frameCreated(), true, '次の枠（利用者の選び直し）は通常の手順');
+  // 保留していないときの pagehide は何も変えない。
+  const plain = restore(null);
+  plain.hold.abandon();
+  assert.equal(plain.hold.frameCreated(), true);
+  // 利用者の操作（選び直し・メンバー・下書き）。
   const user = restore();
   user.hold.started();
   user.hold.discard();
@@ -694,4 +707,38 @@ test('T-12 AC1・2：選びの解除・別の頂点・メンバーへの切替�
   off.hold.started();
   assert.equal(off.timers.length, 0);
   assert.equal(off.hold.frameCreated(), true);
+});
+
+test('T-08 FQG-003：トークン待ちの間の一覧で同じ未読を確かめられなくなれば、後の一覧で戻っても POST しない', async () => {
+  const changes: ((h: ReturnType<typeof harness>) => void)[] = [
+    (h) => {
+      h.page.doc = list(item({ bell: { known: false, unread: true, sortAt: 10_000 } }));
+    },
+    (h) => {
+      h.page.error = '502';
+    },
+    (h) => {
+      h.page.doc = list(item({ id: 'other' }));
+    },
+    (h) => {
+      h.page.visible = false;
+    },
+  ];
+  for (const change of changes) {
+    const h = harness();
+    const release = h.hold();
+    const child = h.mount();
+    h.draw(child.childDoc);
+    change(h);
+    h.controller.evaluate();
+    // 後の一覧で同じ既知の未読に戻ってからトークンが届く。
+    h.page.doc = list(item());
+    h.page.error = null;
+    h.page.visible = true;
+    h.controller.evaluate();
+    release();
+    await flush();
+    assert.equal(posted(h).length, 0);
+    assert.ok(h.sends.length <= 1);
+  }
 });

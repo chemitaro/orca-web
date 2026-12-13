@@ -231,3 +231,25 @@ test('直読での重複・所属や役割・会話の変化、待ち時間中�
   assert.equal(await f.check(), 'target_changed');
   assert.deepEqual(f.sent, []);
 });
+
+test('FQG-004：worker-list の先のページで分かった総件数に、全ページの行が足りなければ確認不能', async () => {
+  const pages: Record<string, Record<string, unknown>> = {
+    first: { workers: [{ dispatchId: 'd1' }], page: { hasMore: true, nextCursor: 'c2', total: 2 } },
+    c2: { workers: [], page: { hasMore: false } },
+  };
+  const cli = {
+    async json(args: string[]) {
+      const at = args.indexOf('--cursor');
+      return { ok: true, result: pages[at < 0 ? 'first' : (args[at + 1] ?? '')] };
+    },
+  } as unknown as ReadOnlyOrcaCli;
+  const reader = createStateReader(cli, {} as RpcTransport);
+  const short = await reader.workers();
+  assert.ok(short.ok);
+  assert.equal(short.activityIncomplete, true);
+  // 全ページで総件数に届けば完全。
+  pages.c2 = { workers: [{ dispatchId: 'd2' }], page: { hasMore: false } };
+  const full = await reader.workers();
+  assert.ok(full.ok);
+  assert.equal(full.activityIncomplete, undefined);
+});

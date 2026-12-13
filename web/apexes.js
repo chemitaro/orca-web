@@ -327,9 +327,12 @@ els.paneHead.addEventListener('click', (event) => {
   } else if (button.dataset.cardAction === 'tell' && card.kind === 'question') {
     // メンバーの枠なら頂点の枠に作り直してから（送り手は新しい枠の準備の知らせを待つ）。
     if (!changeFrame(null)) return;
-    // 復元の保留中なら解いて枠を用意してから下書きを渡す。
-    restoreHold.discard();
     draftResult = null;
+    // 復元の保留中は枠がない。保留を解いて先に枠を作り（送り手に知らせ）、その枠の準備を待って下書きを渡す。
+    if (restoreHold.holding()) {
+      restoreHold.discard();
+      renderPane();
+    }
     draftSender.send(buildDraftText(card));
     renderPane();
   }
@@ -382,7 +385,7 @@ async function load(isCurrent) {
 document.addEventListener('visibilitychange', () => activity.evaluate());
 window.addEventListener('pagehide', () => {
   activity.cancel();
-  restoreHold.discard();
+  restoreHold.abandon();
 });
 
 render();

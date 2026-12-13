@@ -250,7 +250,7 @@ test('iss-00122 T-07・T-09：入口は枠の作り直しで既読の予約を�
   assert.match(entry, /addEventListener\('visibilitychange', \(\) => activity\.evaluate\(\)\)/);
   const pagehide = /addEventListener\('pagehide', \(\) => \{([\s\S]*?)\}\);/.exec(entry)?.[1] ?? '';
   assert.match(pagehide, /activity\.cancel\(\);/);
-  assert.match(pagehide, /restoreHold\.discard\(\);/);
+  assert.match(pagehide, /restoreHold\.abandon\(\);/);
   // 一覧の更新の後に確かめる（予約を補充しない）。
   const load = /async function load\(isCurrent\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
   assert.match(load, /restoreHold\.started\(\);/);
@@ -276,10 +276,11 @@ test('iss-00122 T-07・T-09：入口は枠の作り直しで既読の予約を�
   );
   const frame = /function changeFrame\(next\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
   assert.ok(frame.indexOf('restoreHold.discard();') > frame.indexOf('mayLeaveFrame('));
-  const tell = /cardAction === 'tell'([\s\S]*?)renderPane\(\);/.exec(entry)?.[1] ?? '';
-  assert.ok(
-    tell.indexOf('restoreHold.discard();') > tell.indexOf('changeFrame(null)'),
-    '下書きは保留を解いて枠を用意してから',
-  );
-  assert.ok(tell.indexOf('restoreHold.discard();') < tell.indexOf('draftSender.send('));
+  const tell = /cardAction === 'tell'([\s\S]*?)draftSender\.send\(/.exec(entry)?.[1] ?? '';
+  // FQG-001：保留中は枠がないので、保留を解いて枠を作って（送り手に知らせて）から下書きを渡す。
+  const discard = tell.indexOf('restoreHold.discard();');
+  const mountFirst = tell.indexOf('renderPane();', discard);
+  assert.ok(discard > tell.indexOf('changeFrame(null)'), '下書きは保留を解いて枠を用意してから');
+  assert.ok(discard > tell.indexOf('restoreHold.holding()'), '保留中だけ先に枠を作る');
+  assert.ok(mountFirst > discard, '下書きを渡す前に枠を作る');
 });

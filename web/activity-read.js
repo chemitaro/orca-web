@@ -188,6 +188,9 @@ export function createActivityController({ current, read, send }) {
   /** @type {Map<string, Set<number>>} */
   const tried = new Map();
   let stopped = false;
+  /** トークンを待っている試行。間の確かめで一度でも外れたら valid を偽にし、戻らない（D-01・D-03、F-01）。 */
+  /** @type {{ check: () => boolean, valid: boolean } | null} */
+  let inflight = null;
 
   /** 予約が今の枠・選び・一覧と合うか。 */
   function matches(res, page) {
@@ -209,7 +212,8 @@ export function createActivityController({ current, read, send }) {
     const sessionKey = child.evidence.sessionKey;
     const body = { agentId: res.agentId, worktreeId: res.worktreeId, sessionKey, observedSortAt: res.sortAt };
     // POST の直前に、世代・今の枠と文書・選び・描いた鍵・今の一覧・可視性を確かめ直す。
-    const beforeSend = () => {
+    // トークンを待つ間に一度でも外れた試行は、後の一覧で戻っても送らない。
+    const check = () => {
       const page = current();
       if (stopped || !page.visible || !matches(res, page)) return false;
       const now = read(res.frame);
@@ -222,18 +226,23 @@ export function createActivityController({ current, read, send }) {
         now.evidence.sessionKey === sessionKey
       );
     };
+    const attempt = { check, valid: true };
+    inflight = attempt;
+    const beforeSend = () => attempt.valid && check();
+    const settle = () => {
+      if (inflight === attempt) inflight = null;
+    };
     Promise.resolve()
       .then(() => send(body, beforeSend))
-      .then(
-        (result) => {
-          // 結果で枠やベルを変えない。非対応だけは、このページの以後の試行を止める。
-          if (result?.status === 501) stopped = true;
-        },
-        () => {},
-      );
+      .then((result) => {
+        settle();
+        // 結果で枠やベルを変えない。非対応だけは、このページの以後の試行を止める。
+        if (result?.status === 501) stopped = true;
+      }, settle);
   }
 
   function evaluate() {
+    if (inflight?.valid && !inflight.check()) inflight.valid = false;
     const res = reservation;
     if (!res) return;
     const page = current();
@@ -267,9 +276,10 @@ export function createActivityController({ current, read, send }) {
       evaluate();
     },
     evaluate,
-    /** 送る前の予約を捨てる（pagehide）。 */
+    /** 送る前の予約とトークン待ちの試行を捨てる（pagehide）。 */
     cancel() {
       reservation = null;
+      if (inflight) inflight.valid = false;
     },
   };
 }
@@ -286,14 +296,15 @@ function restoreKnown(doc, target) {
  * 復元（?apex=）の保留（D-01）。最初の一覧の読みの開始で期限（上限 15 秒）を1回だけ決め、
  * 選びが対象のまま、今回の成功した一覧で対象が一意で判定の分かった最初の回に解く（その一覧で予約を固定するのは呼び手）。
  * 期限に達したら（タイマーか、遅れたタイマーより先の一覧の採用で）時間切れとして解き、その枠は予約しない。
- * 選びが外れた・利用者の操作・pagehide では保留とタイマーを捨て、後から枠を作り直さない。
+ * 選びが外れた・利用者の操作では保留とタイマーを捨て、後から枠を作り直さない（discard）。
+ * pagehide では保留とタイマーを捨て、履歴から戻って作る最初の枠も元の復元によるものとして予約しない（abandon）。
  * 読みが始まらない間（隠れてポーリングが始まらない）は時計を使わない。読みは増やさない。
  * - observe(selectedId, doc)：採用した読みの後（reduceSelection の後の選びと、成功なら今回の文書、失敗なら null）。描く前に呼ぶ。
  * - frameCreated()：保留の後に枠を作った。予約してよいか（時間切れの最初の枠だけ偽）。
  * - onTimeout：タイマーで解いた（呼び手が描き直す）。
  */
 export function createRestoreHold({ target, now, schedule, cancel, onTimeout, timeoutMs = RESTORE_TIMEOUT_MS }) {
-  /** holding・released・timedOut・done */
+  /** holding・released・timedOut・abandoned・done */
   let phase = typeof target === 'string' && target !== '' ? 'holding' : 'done';
   let deadline = null;
   let timer = null;
@@ -326,8 +337,11 @@ export function createRestoreHold({ target, now, schedule, cancel, onTimeout, ti
     discard() {
       leave('done');
     },
+    abandon() {
+      if (phase === 'holding') leave('abandoned');
+    },
     frameCreated() {
-      const reserve = phase !== 'timedOut';
+      const reserve = phase !== 'timedOut' && phase !== 'abandoned';
       if (phase !== 'holding') phase = 'done';
       return reserve;
     },
