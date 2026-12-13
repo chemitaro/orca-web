@@ -9,7 +9,10 @@ design: {
 		text: """
 			web/apexes.js の renderPane → noteFrame で、mountAgentFrame（web/apexes-dom.js）の返す要素が変わったときだけ世代を進める。古い予約を先に捨てる。一覧へ戻る、memberView、pagehide でも破棄。切替確認の取消しでは保持する。選択の id、現要素の dataset.agentId が一致し compose が on の頂点だけ。単独の埋め込みには親の予約がない。
 			lastError がなく、直近の /api/apexes の items に同一 id が1行あり、worktreeId が空でなく bell.known と unread がともに true、sortAt が非負の安全な整数（0を含む）の場合だけ、値をコピーする。remembered、位置、lastActivityAt は使わない。不成立はこの枠では終了。以後の一覧更新で同じ id と worktree の一意な現在未読・同じ時刻を確認できなくなれば取消し。後の一覧から予約を補充しない。
-			現状は initialSelection の ?apex= が最初の load 前にも buildPane で選択扱いになる。復元のときだけ最初の有効な load 完了（isCurrent で採用した成功または失敗）まで枠の新設を保留し、reduceSelection 適用後に通常の手順を使う。最初の取得に上限15秒を設け、時間切れも失敗扱いで表示を妨げない。失敗・該当なしのまま枠が開けば既読予約なし。隠れていてポーリングが始まらない間は開く前。隠れている間に枠ができればその時点で固定する。URL の復元を含むので、リンク経由でも実際に表示すれば既読になり得る旨を案内する。
+			?apex= の初期選択だけ、web/activity-read.js の createRestoreHold で枠の新設を保留する。見る人がいない間の後は最初の一覧で判定が古くなり得る（S-06）。一覧と見出しは更新し、会話欄は読み込み中とする。開く時点は枠の新設時。先に枠を作る案 (b) は、開いた後の未読を取り込むおそれがあるため採らない。
+			web/apexes.js の最初の load 開始で一度だけ期限を決める。隠れて読み始めない間は起算せず、開始後は再取得や可視性の変化で延長しない。isCurrent の結果だけを採用し、reduceSelection 後も復元対象を選んでいれば、成功した今回の items で同じ id が1行かつ bell.known === true となる最初の回に、描画前に保留を解く。選択が残る限り、取得失敗、行の欠落、重複、不明（前値ありを含む）では通常のポーリングを待ち、読みを増やさない。解除時の一覧だけで上記の固定を行い、既読や時刻不正なら予約なし。隠れて開く場合も同じ。
+			開始から15秒以上なら時間切れを優先し、選択が残れば枠を一度だけ開き、この枠の予約を禁止する。タイマーが遅れても一覧採用時に同じ期限を照合する。解除済みのタイマーや遅着で枠を作り直さない。選択解除（reduceSelection による解除を含む）、別の頂点やメンバーへの切替、pagehide では元の保留とタイマーを破棄し、元の復元による予約を作らない。
+			利用者が一覧や通知で選び直すとき、メンバーから戻るときは直ちに通常の手順で開く。応答や入力を最大15秒遅らせないためで、判定が不明ならその枠には予約しない。同じ行の再クリックは従来どおり何もしない。保留中も対応カードの操作を妨げず、頂点への下書き操作では保留を解いて枠を用意してから従来の下書きを渡す。リンクからの復元の待ちと既読条件を案内する。
 			"""
 	}
 	"D-02": {
@@ -44,6 +47,7 @@ design: {
 		satisfies: ["R-03", "F-02"]
 		text: """
 			src/state/poller.ts の StatePoller に既読専用の同期スナップショットを追加。snapshotSync の状態と同じ時点の worktreePs、tabs、workers の正規化前の行を内部だけで参照する。読み取り用 BellMemory の前値、snapshotWithExtras の bell、normalizeState の psByPane は単独では全域の重複を検出できない。接続 connected、3取得元のデータあり、エラーなし、成功済み、既存の stale と truncated がともに偽、ps と tabs は同じ fast 周回（取得開始値一致）が必要。無関係な取得元の欠測では止めない。
+			S-06（85f838e）で fast の tabs と worktreePs は並行して読み、両方が終わってから同じ周回開始時刻で続けて記録する。片方の失敗も同じ時刻で記録し、前値と誤りを保持して照合を通さない。ps 記録後に成功かつ新しければベルの記憶を更新する。terminals は独立に記録し、その完了も待ってからベルを整理し chatOptions を読む。
 			src/orca/read-state.ts では投影時に落ちる行が一意性を壊さないよう、既読用にだけ列挙の完全性を内部で記録する。対象の照合に必要な一覧形の破損、worktree や dispatch の識別不能による脱落、親・worker の識別子の型異常、worker-list の hasMore=true で次カーソルなし等は確認不能。端末は pickAgentStatus が捨てる providerSession.id を生で広げず、pickTab 時に会話と同じ sessionKey を内部用に導出。公開状態・録画に秘密やパスを増やさない。
 			新しい純関数で全 worktree を通じて照合。状態の agents で id 一意、terminal-tab または chat-tab、paneKey が空でなく所有者1、src/apex/build.ts の place と同じ親なし（parentPaneKey.value が null）かつ worker が null。候補の worktreeId は要求、タブの所属、ps の所属で完全一致。端末は terminalTabIdentity の paneKey 必須、構造化 Chat は chat:<タブid> と structuredPaneKey(sessionId)。該当 id のタブも該当 paneKey を作るタブも全体で同一の1件。全 ps の同じ paneKey も1件で、親なし、activity.listed=true、unread=true、sortAt が要求と厳密に一致し未来でない。worker の structuredSessionId が Chat のセッションと一致する行、または端末の terminal と terminalHandle が一致する行が1件でもあれば重複時を含め拒否。端末は handle 必須、agentStatus.orchestration の親・dispatch があっても拒否。セッション鍵は両種とも src/orca/read-transcript.ts の sessionKey と同じ計算で要求と照合する。
 			初回の同期判定を通った場合だけ ReadOnlyRpc で session.tabs.listAll を新たに1回読み、同じ全域のタブ照合を行う。snapshots[].worktree を用い、重複を除外してから resolveFromTabs の key を照合する（先勝ちと createTranscriptReader の1秒キャッシュを避ける）。再度同期スナップショットで全条件を検査し、前後と直読で id、種別、worktree、タブ、端末なら handle、paneKey、セッション鍵が同じ場合のみ直ちに専用の門に渡す。確認待ちに非対応が判明した場合も止める。ps と worker は共有の最新値を使い、要求ごとに CLI を増やさない。
@@ -62,6 +66,7 @@ design: {
 }
 compatibility: "既存の一覧・状態の応答と操作を維持する。古い画面・古いサーバー・描画の証拠なしでは表示だけ。作業場所全体への worktree.set は作用が広く、ローカルの既読管理は Orca とずれるため採用しない。"
 risks: [
+	"orchestration の周回が長引くと workers の最終成功から30秒を一時的に超え、workers.stale で正当な要求も unavailable になり得る。85f838e 後の測定では0回。worker の誤認を防ぐため新しさの条件を維持し、次の周回を待つ再照合も再送もしない。",
 	"readAt と読み始めは内容到達の代用。記録の遅れは I5 で測る。2秒未満で開いた場合は意図的に見送る。",
 	"最後の読みと送信は不可分にできない。取得間隔内の役割変更、同じ時刻の別ターン、同じ返答を他端末で手動で未読に戻す競合を完全には識別できない。Orca の窓が応答しない場合の marks、通知の取り下げ、旗への影響は実測と区別する。",
 ]

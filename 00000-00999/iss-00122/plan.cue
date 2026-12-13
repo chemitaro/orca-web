@@ -8,6 +8,7 @@ steps: {
 	"S-04": {title: "末尾の読みと枠での実描画を識別できるようにする", realizes: ["R-02", "F-01"], status: "done", after: ["S-03"], session: "ui"}
 	"S-05": {title: "開いた未読だけを固定し可視時に一度送る。方針と案内を更新する", realizes: ["R-01", "R-02", "R-04", "R-05", "F-01", "F-03"], status: "done", after: ["S-04"], session: "ui"}
 	"S-06": {title: "I5 の隔離受け入れで既読の作用と時刻の前提を判定する", realizes: ["R-01", "R-02", "R-04", "R-05", "F-04"], status: "done", after: ["S-05"], session: "ui"}
+	"S-07": {title: "復元時に頂点の判定が分かるまで最長15秒待ち、I5 の復元を再確認する", realizes: ["R-01", "R-02", "R-05", "F-01", "F-04"], status: "todo", after: ["S-06"], session: "ui"}
 }
 tests: {
 	"T-01": {title: "AC7 偽輸送で正しい要求の厳密な形と1回を確認。read=false、mark、clear、worktree.set、欠落・空・複数鍵、時刻なし・文字列・負数・小数・NaN・Infinity・安全整数外、余分な鍵や封筒を0回とし、0は通す。既存3門でも setRead を拒否", verifies: ["R-04", "F-03"]}
@@ -20,16 +21,19 @@ tests: {
 	"T-08": {title: "AC2・4 トークン待ちに選択解除・A→B→A・非表示・別時刻・別文書・失効で POST なし。可視イベント重複、401・通信失敗・再接続、同じ組の開き直しは高々1回。新しい未読はそのまま、別時刻を開き直せば1回", verifies: ["R-01", "R-02", "F-01", "F-03"]}
 	"T-09": {title: "AC1〜9 合成した親画面と iframe、HTTP、偽輸送をつなぎ、固定値、呼出数、選択と枠の維持、点と数・順序、非対応後の表示、送信と下書きの回帰なし、案内との整合を確認", verifies: ["R-01", "R-02", "R-03", "R-04", "R-05", "F-01", "F-02", "F-03"]}
 	"T-10": {title: "AC9 I5。検証先不明なら実行せず停止。専用頂点の前後を比較し、次ターン・同居する別の検証先への影響と通知を判定", verifies: ["R-01", "R-02", "R-04", "R-05", "F-04"]}
+	"T-11": {title: "AC1〜4 偽時計と合成の一覧で復元を検証。初回不明（前値あり）→別頂点だけ既知→対象が14999msで既知未読ならそこで初めて枠を1つ作り、描画・可視化後にその sortAt で1回だけ。最初の既知が既読・時刻不正なら即表示し後の未読にも0回", verifies: ["R-01", "R-02", "F-01"]}
+	"T-12": {title: "AC1・2・4・9 初回失敗・選択が残る欠落・重複からの回復と最初の使える一覧に対象がない場合の解除、古い応答、非表示、期限の延長なし、15000msちょうど・超過・タイマー遅延で予約なし、解除・切替・pagehide 後の遅着を検証。手動・通知・メンバーから戻る場合は不明でも即表示し後から送らない。I5 で初回不明からの復元を再測定", verifies: ["R-01", "R-02", "R-05", "F-01", "F-04"]}
 }
 verification: """
 	## 実装step
-	Phase B は iss-00120 反映済みの開始 SHA を固定し、下記を直列に行う。S-01〜05 は合成データで tdd の Red → Green を記録し、各手順で npm run lint と対象試験を通す。activity-read.test.ts は各ディレクトリに新設する試験名。各手順の区切りレビューは S-05 だけ。
+	Phase B は iss-00120 反映済みの開始 SHA を固定し、下記を直列に行う。S-01〜05 と S-07 の自動試験は合成データで tdd の Red → Green を記録し、各手順で npm run lint と対象試験を通す。activity-read.test.ts は各ディレクトリに新設する試験名。各手順の区切りレビューは S-05 だけ。
 	- S-01 D-06、AC7、T-01。node --test test/orca/activity-read.test.ts で許可形だけが偽輸送に届く。
 	- S-02 D-05、AC6、T-02・03。node --test test/state/activity-read.test.ts test/orca/activity-read.test.ts で完全な行と直読の一致時だけ宛先を返す。
 	- S-03 D-04〜06、AC5〜8、T-04・05。node --test test/server/activity-read.test.ts test/server/apexes-api.test.ts で応答・記録・回数と非対応時の停止を確認して ui に渡す。
 	- S-04 D-02、AC3、T-06。node --test test/transcript/hub.test.ts test/web/activity-read.test.ts で描画完了前に試行可能にならない。
 	- S-05 D-01〜04・06、AC1〜9（実測は次）、T-07〜09。node --test test/web/activity-read.test.ts test/server/activity-read.test.ts test/web/apexes-navigation.test.ts と AGENTS.md・README.md の差分照合。ui 担当が統合し、両種の会話から偽輸送までの値・回数と失効を実証する。
 	- S-06 D-06、AC9、T-10。区切り合格と下記の準備後のみ、専用の一時起動スクリプト（下記）を node <検証用スクリプト> で起動し、画面 と orca worktree ps --json --limit 1000（対象のみ抽出、原文を保存しない）で実測する。本人か統括が隔離を確認できなければ未完のまま返す。
+	- S-07 D-01〜03・06、AC1〜4・9、T-11・12。node --test test/web/activity-read.test.ts test/web/apexes-navigation.test.ts test/server/activity-read.test.ts で親の配線から偽輸送まで確認。枠の維持、下書き・再クリック・取消し、AGENTS.md・README.md の案内も照合する。自動試験後、S-06 と同じ命令・隔離条件で I5 の該当観測をやり直す。見る人のいない間の後に ?apex= で開き、初回不明→期限内に既知未読→表示後1回だけ既読、別対象と次の返答は不変を report.md に記録する。未再現や必須観測の不足は合格にせず統括へ返す。
 
 	## I5 の受け入れ
 	1. 統括か本人が用意した業務と分離した検証 worktree とテスト用頂点（端末・構造化 Chat）だけを使う。同居する比較用も検証用。空のブラウザー環境で復元や他の利用者のアクセスを防ぎ、Git 管理外の .workbench に一時スクリプトを置き、src/server/main.ts と同じ wireOrca・StatePoller・TranscriptHub・createAppHandler と実物の既読処理を使う。127.0.0.1 の未使用ポートだけで待ち受け、開く口・送信の依存は渡さず、専用の門の呼び出しを包んで実測前に固定した検証先の paneKey 1件以外を遮断する。通常配布に試験用の解除口を設けない。Orca の停止、常駐の変更、業務中の対象での試行を禁止する。
@@ -42,25 +46,25 @@ verification: """
 
 	## 関門
 	区切りは S-05 後、Phase B 基点から S-05 までの全差分。既読による通知の取り下げを自動で戻せないため、実機に進む前に code-reviewer 1名（axis: both）で権限の限定と表示から送出までの競合を検査する。P0・P1 を解消してから S-06 に進む。
-	最終品質ゲートは S-06 後、同基点から候補 HEAD までの全差分と I5 の記録。functional-correctness、requirements-closure に test-adequacy を追加。worker の誤判定、秘密の露出、重複・再送、上限と描画のずれを重点にする。実機の結果に影響する修正時には該当観測もやり直す。
+	最終品質ゲートは S-07 後、同基点から候補 HEAD までの全差分と I5 の記録。functional-correctness、requirements-closure に test-adequacy を追加。worker の誤判定、秘密の露出、重複・再送、上限と描画のずれを重点にする。実機の結果に影響する修正時には該当観測もやり直す。
 	test_commands: ["npm run lint", "npm test", "npm run build"]（HTTP と画面の統合試験を含む全自動検証。I5 は別途上記の限定手順）
 	record_paths: []（SpecDock の report.md は main の管理外）
 	second_opinion: chatgpt（Latest / Extra High。未取得なら別の review-run で openai GPT-6.3 Astra / high）
 	merge: agent（2026-12-13 本人の許し、iss-00122 Phase A 依頼書。本件だけの指定）。AGENTS.md と coding-task の merge.md は通常本人が行うため、最終品質ゲート合格 SHA と PR の HEAD、CI 合格とマージ可能状態を確認後、統括がマージ直前に本人へこの例外を一言確認する。明示の返事がなければマージしない。作業者はマージしない。
 	"""
 rollback: "問題時は統括が新しい経路の利用を止め、実装差分を戻して旧版に戻す。既読済みの印や取り下げた通知は戻せない。未読への書き戻しを自動化しない。"
-exit: "AC1〜9、T-01〜10、区切りと最終品質ゲート合格を照合し、制約と証跡を統括へ渡す。マージ確認は統括に残す。"
+exit: "AC1〜9、T-01〜12、区切りと最終品質ゲート合格を照合し、制約と証跡を統括へ渡す。マージ確認は統括に残す。"
 execution: {
 	sessions: {
 		spec: {task: "仕様作成のみ", model: "GPT-6.3 Astra", effort: "xhigh", rationale: "provider: codex。統括が Phase A 依頼書で指定。policy.md §2 仕様作成、本人の暫定切替。"}
 		impl: {task: "S-01〜03", model: "GPT-6.3 Astra", effort: "medium", rationale: "provider: codex。policy.md §2 テストで確かめられるバックエンドの実装。"}
-		ui: {task: "S-04〜06", model: "Opus 5.5", effort: "medium", rationale: "provider: claude。policy.md §2 フロントエンド・方針文書の実装とその受け入れ。"}
+		ui: {task: "S-04〜07", model: "Opus 5.5", effort: "medium", rationale: "provider: claude。policy.md §2 フロントエンド・方針文書の実装とその受け入れ。"}
 	}
 	reviews: {
 		spec: {role: "仕様主レーン（anthropic）", model: "Opus 5.5", effort: "high"}
 		second: {role: "仕様副レーン（openai）", model: "GPT-6.3 Astra", effort: "high"}
 		code: {role: "区切り（anthropic、policy.md §2 スポットの値）", after: "S-05", model: "Opus 5.5", effort: "high"}
-		gate: {role: "最終品質ゲート主レーン（openai）", after: "S-06", model: "GPT-6.3 Astra", effort: "high"}
-		opinion: {role: "最終品質ゲートの2人目（ChatGPT）", after: "S-06", model: "Latest", effort: "Extra High"}
+		gate: {role: "最終品質ゲート主レーン（openai）", after: "S-07", model: "GPT-6.3 Astra", effort: "high"}
+		opinion: {role: "最終品質ゲートの2人目（ChatGPT）", after: "S-07", model: "Latest", effort: "Extra High"}
 	}
 }
