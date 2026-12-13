@@ -93,6 +93,7 @@ export interface StatePollerOptions {
 }
 
 interface Snap {
+  activityIncomplete?: boolean;
   data: unknown;
   fetchedAt: number | null;
   lastSuccessAt: number | null;
@@ -290,6 +291,19 @@ export class StatePoller {
     };
   }
 
+  /** 既読の照合だけに使う。正規化で集約される前の行を同時に参照する。 */
+  activitySnapshot() {
+    return {
+      state: this.snapshotSync(),
+      incomplete: [this.#sources.tabs, this.#sources.worktreePs, this.#sources.workers].some(
+        (s) => s.activityIncomplete,
+      ),
+      ps: this.#sources.worktreePs.data as OrcaPsWorktree[] | null,
+      tabs: this.#sources.tabs.data as OrcaTabSnapshot[] | null,
+      workers: this.#sources.workers.data as OrcaWorker[] | null,
+    };
+  }
+
   /** 待たずに、今のキャッシュから正規化する。 */
   snapshotSync(): StateDocument {
     const snap = <T>(name: SourceName): SourceSnapshot<T> => {
@@ -361,6 +375,7 @@ export class StatePoller {
       s.lastSuccessAt = at;
       s.error = null;
       s.truncated = result.truncated;
+      s.activityIncomplete = result.activityIncomplete === true;
     } else {
       s.error = result.error;
     }

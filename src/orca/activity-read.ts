@@ -1,4 +1,8 @@
-import type { RpcOutcome, RpcTransport } from './rpc.ts';
+import { structuredPaneKey, terminalTabIdentity } from '../state/normalize.ts';
+import type { StatePoller } from '../state/poller.ts';
+import { type OrcaTab, type OrcaTabSnapshot, projectTabs } from './read-state.ts';
+import { resolveFromTabs, sessionKey } from './read-transcript.ts';
+import type { ReadOnlyRpc, RpcOutcome, RpcTransport } from './rpc.ts';
 
 export class ActivityReadRpc {
   readonly #transport: RpcTransport;
@@ -32,4 +36,132 @@ export class ActivityReadRpc {
       throw new Error('invalid activity read');
     return this.#transport.call(method, { paneKeys: [pane], read: true, upToTimestamp }, { timeoutMs: 15000 });
   }
+}
+
+export interface ActivityRequest {
+  agentId: string;
+  worktreeId: string;
+  sessionKey: string;
+  observedSortAt: number;
+}
+type Snapshot = StatePoller['activitySnapshot'];
+export type ActivityResult = 'submitted' | 'unsupported' | 'unconfirmed' | 'target_changed' | 'unavailable';
+/** 直読の前後に照合し、最後の同期判定から送出までの間は待たない。 */
+export async function withActivityTarget(
+  request: ActivityRequest,
+  snapshot: Snapshot,
+  read: ReadOnlyRpc,
+  submit: (pane: string) => Promise<ActivityResult>,
+): Promise<ActivityResult> {
+  const before = target(snapshot(), request);
+  if (typeof before === 'string') return before;
+  const result = await read.call('session.tabs.listAll', null).catch(() => null);
+  if (!result?.ok) return 'unavailable';
+  const direct = projectTabs(result.result);
+  if (!direct.ok || direct.activityIncomplete) return 'unavailable';
+  const tab = matchTab(direct.data, request, before.paneKey);
+  if (!tab || !sameTab(tab, before.tab)) return 'target_changed';
+  const resolved = resolveFromTabs(result.result, request.agentId);
+  if (!resolved.ok || resolved.target.key !== request.sessionKey) return 'target_changed';
+  const after = target(snapshot(), request);
+  if (typeof after === 'string') return after;
+  if (after.paneKey !== before.paneKey || !sameTab(after.tab, before.tab)) return 'target_changed';
+  return submit(before.paneKey);
+}
+
+function sameTab(a: OrcaTab, b: OrcaTab) {
+  return (
+    a.type === b.type &&
+    a.id === b.id &&
+    a.terminal === b.terminal &&
+    a.parentTabId === b.parentTabId &&
+    a.leafId === b.leafId
+  );
+}
+function matchTab(tabs: OrcaTabSnapshot[], request: ActivityRequest, paneKey: string) {
+  const matches = [];
+  for (const group of tabs)
+    for (const tab of group.tabs) {
+      if (tab.type !== 'terminal' && tab.type !== 'agent-session') continue;
+      const chat = tab.type === 'agent-session';
+      const identity = chat
+        ? { id: tab.id && `chat:${tab.id}`, paneKey: tab.sessionId && structuredPaneKey(tab.sessionId) }
+        : terminalTabIdentity(tab);
+      if (identity.id !== request.agentId && identity.paneKey !== paneKey) continue;
+      if (identity.id !== request.agentId || identity.paneKey !== paneKey || group.worktreeId !== request.worktreeId)
+        return null;
+      const role = tab.agentStatus?.orchestration;
+      if (chat) {
+        if (
+          !tab.id?.trim() ||
+          !tab.sessionId?.trim() ||
+          !tab.agent ||
+          sessionKey(request.agentId, 'agentSession', tab.agent, tab.sessionId) !== request.sessionKey
+        )
+          return null;
+      } else if (
+        !tab.terminal?.trim() ||
+        role?.dispatchId != null ||
+        role?.parentPaneKey != null ||
+        tab.activitySessionKey !== request.sessionKey
+      )
+        return null;
+      matches.push(tab);
+    }
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function target({ state, ps, tabs, workers, incomplete }: ReturnType<Snapshot>, request: ActivityRequest) {
+  const sources = state.sources;
+  if (
+    incomplete ||
+    state.connection.state !== 'connected' ||
+    sources.tabs.fetchedAt !== sources.worktreePs.fetchedAt ||
+    [sources.tabs, sources.worktreePs, sources.workers].some(
+      (s) => s.error || s.stale || s.truncated || !s.lastSuccessAt || s.fetchedAt !== s.lastSuccessAt,
+    ) ||
+    !ps ||
+    !tabs ||
+    !workers
+  )
+    return 'unavailable';
+  const agents = state.agents.filter((a) => a.id === request.agentId);
+  const agent = agents[0];
+  if (
+    agents.length !== 1 ||
+    !agent?.paneKey?.trim() ||
+    agent.kind === 'untabbed' ||
+    agent.worktreeId !== request.worktreeId ||
+    agent.worker ||
+    agent.parentPaneKey.value !== null ||
+    state.agents.filter((a) => a.paneKey === agent.paneKey).length !== 1
+  )
+    return 'target_changed';
+  const paneKey = agent.paneKey;
+  const tab = matchTab(tabs, request, paneKey);
+  if (!tab) return 'target_changed';
+  const chat = tab.type === 'agent-session';
+  if (
+    agent.kind !== (chat ? 'chat-tab' : 'terminal-tab') ||
+    agent.tabId !== (chat ? tab.id : tab.parentTabId) ||
+    agent.terminalHandle !== (chat ? null : tab.terminal) ||
+    workers.some((w) => (chat ? w.structuredSessionId === tab.sessionId : w.terminalHandle === tab.terminal))
+  )
+    return 'target_changed';
+  const rows = ps.flatMap((w) =>
+    w.agents.filter((a) => a.paneKey === paneKey).map((a) => ({ worktreeId: w.worktreeId, agent: a })),
+  );
+  const row = rows[0];
+  const activity = row?.agent.activity;
+  if (
+    rows.length !== 1 ||
+    row?.worktreeId !== request.worktreeId ||
+    row.agent.parentPaneKey !== null ||
+    !activity?.listed ||
+    !activity.unread ||
+    activity.sortAt !== request.observedSortAt ||
+    activity.sortAt > Date.parse(state.generatedAt)
+  )
+    return 'target_changed';
+  return { paneKey, tab };
 }
