@@ -127,3 +127,22 @@ I5 第3回（c9d0391、S-06 と同じ隔離条件。`.workbench/i5/serve.ts` を
 | OS の通知・完了の点、別の検証用端末 | 確かめられず（S-06 と同じ理由）。 |
 
 片付け：試験用のサーバー（端末・Chat）と Chrome を停止、プロファイルを削除。.workbench/i5 に一時スクリプトと抽出した観測（s07-*）だけが残る（Git 管理外）。検証先の Chat は最後の返答が未読のまま残る。
+
+### Phase C 最終品質ゲート中の I5 追加観測（第3回で欠けた値）
+
+2026-12-13、最終品質ゲート担当（Opus 5.5 / medium）。統括の指示（msg_5c49ad881279）で、第3回の記録に欠けていた「末尾の返答の実在・末尾発言時刻・readStartedAt と readAt の各 sortAt との差」を取り直した。候補 2de588a（最終品質ゲートの修正を含む）。S-06・S-07 と同じ隔離条件：`.workbench/i5/serve.ts` を 127.0.0.1:8795 だけで、検証先1件ずつに固定（遮断の発生0）、開く口・送信は渡さない。空のプロファイルの Chrome を CDP で操作し、Browser.close で終了してプロファイルを削除した。書き込みは bell-verify の検証先2件だけ。各回とも試験用サーバーを見る人のいない状態で置き、検証先に無害な返答を起こし、ps で未読を確かめてから `?apex=` で開いた。値は SSE の snapshot から本文を除いて拾い、`.workbench/i5/s08-values.json` に残した（本文・ps の原文は残していない）。
+
+| 項目 | 端末 | 構造化 Chat（1回目） | 構造化 Chat（2回目、新しいタブ） |
+|---|---|---|---|
+| 最初の一覧の bell | known=false（未読・同じ時刻）、10.0秒後の一覧で known=true・unread=true になり枠を作った | known=true・unread=true（すぐ枠を作った） | known=true・unread=true |
+| 末尾の返答 | 実在（末尾は assistant、22件） | 実在（末尾は assistant、12件） | 同左 |
+| 末尾発言時刻 − sortAt | −43 ms | −2515 ms | −2515 ms |
+| readStartedAt − sortAt | 38358 ms | 28468 ms | 114471 ms |
+| readAt − sortAt | 38377 ms | 28474 ms | 114481 ms |
+| readAt − readStartedAt | 19 ms | 6 ms | 10 ms |
+| 結果 | POST 1回・輸送1回・applied=true・submitted。ps で端末の unread=false、Chat は不変 | unavailable（`workers.stale`、書き込み0。同じページでは送り直さない） | POST 1回・輸送1回・applied=true・submitted。ps で Chat の unread=false、端末は不変 |
+
+- 3回とも sortAt + 2000 <= readStartedAt <= readAt を満たし、2000ms の境界から遠い。末尾発言時刻は sortAt の少し前（Orca の sortAt はターンの終わりの時刻）。
+- 構造化 Chat の1回目は、既知の残余リスク（D-05、workers.stale）の安全側の失敗。今回の3回中1回。
+- worktree の旗（unread・hasHostSidebarActivity）は真のまま。
+- 片付け：試験用のサーバーと Chrome を停止し、プロファイルを削除。`.workbench/i5` に一時スクリプト（probe2.mjs）と抽出した観測（s08-*）だけが残る（Git 管理外）。
