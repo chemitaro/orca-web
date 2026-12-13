@@ -38,3 +38,7 @@ ID: "iss-00122"
 ### Phase B S-02
 
 79e0a7fa。T-02・03 は未実装、別所属の重複、不正行、直読時の重複で失敗後、node --test test/state/activity-read.test.ts test/orca/activity-read.test.ts 6件成功。node --test test/state/*.test.ts test/orca/read-state.test.ts 116件、npm run lint、spec-dock scope check iss-00122 成功。偽の口だけを使用。
+
+### Phase B S-03
+
+fce032fe26ffd8be25267cdf9dab689f64ec46c0。T-04・05 は未実装、クエリ付き成功、対象違いの200応答で失敗後、node --test test/server/activity-read.test.ts test/server/apexes-api.test.ts 15件成功。npm run lint（既存 info 1件）、npm test（1508件）、npm run build、git diff --check fb1ff0fb HEAD 成功。実トークンと偽輸送で検証。実機への既読送信なし。S-04〜06 は ui 担当。main.ts の createActivityRead に渡す第3引数が専用の門。
