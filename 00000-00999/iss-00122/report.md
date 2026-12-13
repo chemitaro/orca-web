@@ -42,3 +42,7 @@ ID: "iss-00122"
 ### Phase B S-03
 
 fce032fe26ffd8be25267cdf9dab689f64ec46c0。T-04・05 は未実装、クエリ付き成功、対象違いの200応答で失敗後、node --test test/server/activity-read.test.ts test/server/apexes-api.test.ts 15件成功。npm run lint（既存 info 1件）、npm test（1508件）、npm run build、git diff --check fb1ff0fb HEAD 成功。実トークンと偽輸送で検証。実機への既読送信なし。S-04〜06 は ui 担当。main.ts の createActivityRead に渡す第3引数が専用の門。
+
+### Phase B S-04
+
+4dcef78。ui 担当（Opus 5.5 / medium）。T-06 は hub の readStartedAt 欠落（undefined）と web/activity-read.js 未作成（ERR_MODULE_NOT_FOUND）で失敗後、node --test test/transcript/hub.test.ts test/web/activity-read.test.ts 18件成功。hub は reader.read 直前の同じ時計で readStartedAt を snapshot・replacement の文書に添え、共有では振り直さず、appended と GET の形は維持。子は接続ごとに最初の文書を記録し、同じ世代の行を描き終えたときだけ rendered。空・不正・別会話・readStartedAt なし・unavailable・誤り・replacement・pagehide は失効し、休止後は同じ鍵の空でない snapshot だけ継続、旧接続の遅着は無視。境界 1900/2100 破棄、2000/2000 許可、2001/2000 破棄。/activity-read.js を STATIC_FILES に登録。npm run lint（既存 info 1件）、npm test（1515件）、npm run build 成功。
