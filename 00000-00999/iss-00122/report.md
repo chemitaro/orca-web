@@ -146,3 +146,18 @@ I5 第3回（c9d0391、S-06 と同じ隔離条件。`.workbench/i5/serve.ts` を
 - 構造化 Chat の1回目は、既知の残余リスク（D-05、workers.stale）の安全側の失敗。今回の3回中1回。
 - worktree の旗（unread・hasHostSidebarActivity）は真のまま。
 - 片付け：試験用のサーバーと Chrome を停止し、プロファイルを削除。`.workbench/i5` に一時スクリプト（probe2.mjs）と抽出した観測（s08-*）だけが残る（Git 管理外）。
+
+### Phase C 中の仕様改訂と仕様レビュー（2026-12-13、FQG-005）
+
+本人の決定（案 (1)、統括の改訂依頼書、msg_704854b33209）に従い、OS 通知・Orca の完了の点・別の検証用端末での表示だけを I5 の必須観測からマージ前の本人確認へ移した。3項目は未確認。AC9、D-06、T-10、I5 の受け入れと merge を合わせ、上記の追加観測の workers.stale（3回中1回）を残余リスクに追記した。統括が指定した仕様担当は GPT-6.3 Astra / xhigh。担当・モデル・推論・S-01〜07 の割当と状態（全て done）に変更なし。
+
+| 改訂正本 | 合格時の SHA-256 |
+|---|---|
+| requirement.cue | `cd3cbb42e4c149e1ce28ffc3e9a88d0a9ec11a6d4451fff4941ac9278fd0ce61` |
+| design.cue | `3de1dc3128e14a0300e9cc13b9fe72450dafba61a8ef880b2095bce917e19fcc` |
+| plan.cue | `957f58dd4f6f3715eaaa2491d9b908745f92fc2a025c0e70b645e75e2c2e2113` |
+
+- main `fb1ff0fb13485a976fffb614f5f4ce17a0f22a81` の `.workbench/spec-review/iss-00122/` で両セッションを --resume。主 Opus 5.5 / high は `round-4.json`（P2・P3 各0件）、副 GPT-6.3 Astra / high は `secondary/round-4.json`（P2・P3 各1件）。各 `round-4.check.json` は valid、pass、P0・P1 各0件。副の初回起動失敗は同じ設定で復旧。Gemini は main の固定コミットに正本がなく未取得（送信なし）。
+- 主はシェルの権限エラーで独自のハッシュ計算、作業ツリーと実測記録・候補の確認ができず、固定文書を審査。副は候補 2de588a の関連実装と実測記録も照合した。副と仕様担当が正本の SHA-256 と作業ツリーを確認。両レーンの文書は一致し、レビュー前後の作業ツリーの digest は同一。Workbench の変更はレビュー出力のみ。spec-dock scope check iss-00122 はエラー・警告とも0件。
+- 副 P2 は実測では閲覧までの時間と記録到達の遅れを分離できず、2秒時点での到達は未実証。副 P3 は worker のベル表示に関する判断待ちと決定済みの記述差（iss-00119/report.md 末尾で非表示に決定）。いずれも情報として記録。
+- 合格したのは改訂仕様。最終品質ゲートは別途判定する。CI 合格後に統括が本人に3項目の確認とマージを依頼し、確認後に本人がマージする。
