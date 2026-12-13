@@ -55,7 +55,7 @@ e71fae4。T-07〜09 は ACTIVITY_PATH 等の未実装（SyntaxError: export な�
 
 範囲 fb1ff0fb..e71fae406555b5500968b89b0e31111939eb0411（clean）。review-run run --kind code、anthropic Opus 5.5（claude-opus-5-5）/ high、axis both、--billing なし。正本は requirement・design・plan（plan は status 更新後の sha256 c940755d…）。記録は worktree の `.workbench/code-review/iss-00122-s05/round-1.json`・`round-1.check.json`（valid、pass、P0=0、P1=0、P2=0、P3=0）。1回目の起動は spec-dock/templates 配下の .workbench との曖昧さで exit 64（レビュー前の機械的な失敗）。worktree 直下に Git 無視の .workbench を作って再実行した。Gemini は正本が Git 管理外のため gemini-lane.md §3・5 により未取得（送信なし）。レビュアーが挙げた安全側の残りリスク：一覧の完全性の欠けで unavailable になる、休止からの再開 snapshot の前に保った証拠で試しうる（サーバーが鍵を照合）、並行2要求の分散の一回性は保証外（設計どおり）。次は S-06（I5）で、検証先の準備は統括が手配する。
 
-### Phase B S-06（I5、途中。統括の判断待ち）
+### Phase B S-06（I5 第1回。修正前の e71fae4）
 
 2026-12-13、ui 担当（Opus 5.5 / medium）。候補 HEAD e71fae4、Orca の CLI `/Applications/Orca.app/.../orca`、Node v26.15.0（シェルの版。.node-version は 24）。検証先は統括が用意した bell-verify の親なし頂点2件（端末1・構造化 Chat 1）だけ。一時起動 `.workbench/i5/serve.ts`（Git 管理外）が wireOrca・StatePoller・TranscriptHub・createAppHandler と実物の createActivityRead を使い、127.0.0.1:8795 だけで待ち受け、開く口・送信は渡さず、専用の門の輸送を包んで実測前に固定した paneKey 1件以外を遮断（遮断の発生0）。ブラウザーは空のプロファイルの Chrome（CDP で操作、Browser.close で終了、プロファイル削除済み）。観測は `orca worktree ps --json --limit 1000` から検証先2件の unread・sortAt と worktree の unread・hasHostSidebarActivity だけを抽出。
 
@@ -72,3 +72,23 @@ e71fae4。T-07〜09 は ACTIVITY_PATH 等の未実装（SyntaxError: export な�
 | OS の通知・完了の点 | 確かめられず（OS 通知を読む手段を使っていない）。 |
 | 別の検証用端末での表示 | 確かめられず（127.0.0.1 だけで待ち受けたため）。 |
 | 正当な要求の安全側の失敗 | 要判断。実機の開く操作7回中2回が unavailable（書き込み0、同じページでは再試行しない）。既読済みの対象への要求90回（書き込みは起き得ない）で 28回 unavailable（約31%）：snapshot の tabs.fetchedAt≠worktreePs.fetchedAt 22回、workers.stale 8回（重複2）。原因は poller の fast の周回で tabs と worktreePs を別々に記録するため（src/state/poller.ts の #read）、周回中は時刻がずれる。仕様の P2（fast 周回の途中に限り拒否され得る）の想定より頻度が高い。 |
+
+統括の判断（msg_767b76a8b57f）：(B) で直し、関係する I5 の観測をやり直し、workers.stale の原因を調べる。
+
+### Phase B S-06（修正と I5 第2回）
+
+85f838e `fix(state): tabs と worktreePs の記録時刻を揃える`。src/state/poller.ts の fast の周回で tabs と worktreePs を両方読み終えてから同じ時刻で記録し、ps の後にベルの記憶を更新する（terminals は従来どおり別に記録し、chatOptions はその後に読む）。Red：test/state/poller.test.ts の新しい試験が「ps を読み終えるまで tabs を記録しない」で失敗。Green の後に node --test test/state/*.test.ts test/orca/*.test.ts test/server/*.test.ts 449件成功。stale・接続の判定・chatOptions の順・ベル・受け箱と頂点の memo は既存の試験と新しい試験（ps だけ失敗：tabs は新しい値、ps は前の値と誤りで同じ時刻、stale 真、connected）で確認。npm run lint（既存 info 1件）、npm test（1530件）、npm run build 成功。
+
+I5 第2回（85f838e、同じ隔離条件。書き込みは検証先2件だけ、遮断の発生0）：
+
+| 項目 | 結果 |
+|---|---|
+| unavailable の率 | 合格。見る人がいる状態の別プロセスの診断で、修正前 120秒中 tabs≠ps 24・workers.stale 12、修正後 120秒中 0・0。既読済みの対象への要求90回（書き込みは起き得ない）で、修正前 28回、修正後 0回（全て target_changed、事前の条件は90回とも一致）。 |
+| 開いた時点の既読 | 合格。Chat 1回・端末 3回が submitted、その後の ps で当該の unread=false、別対象は不変。 |
+| 開いた時点の既読（見る人のいない間の後の復元） | 不合格（安全側、書き込み0）。下記。 |
+
+見る人のいない間の後の復元：orca-web が見る人のいない間（idle の間隔、fast 30秒）にあり、`?apex=` で頂点を開くと、最初の /api/apexes の bell が known=false になる（ps の読みが active の基準 3×5秒より古い）。D-01 のとおり予約を作らず、後の一覧から補充しないため、そのページでは既読にならない（端末で3回再現。読み直しや暖まった後の移動では submitted）。サーバー起動の直後や、長く画面を閉じた後に、通知やリンクから頂点を開く使い方で起きる。仕様の変更が要るため直していない。案：(a) 復元の保留を「最初の一覧」ではなく「選んだ頂点の bell.known が真の最初の一覧」か上限 15 秒までにする。開いた枠は同じまま待つだけで、書き込みの条件は変えない。(b) 同じ枠・同じ世代のまま予約がなく、次の一覧で初めて既知の未読になったとき1回だけ固定する。開いた後の新しい返答を既読にしないよう、sortAt ≤ 枠を作った時刻を条件にする。(a) の方が単純で、固定の意味（開いた時点の未読）を保つ。
+
+workers.stale の原因：orchestration の周回（runs・workers の後に tasks・launches・attention、受け箱を見ていれば連絡）が 15〜25秒かかり、次の周回が遅れる。workers の lastSuccessAt は周回の開始時刻なので、古さが 3×10秒 = 30秒を一時的に越える（観測では 30.1〜32.1秒）。D-05 は「3取得元の … 既存の stale と truncated がともに偽」と workers の新しさを求め、照合の理由は worker の端末・構造化 Chat を頂点として既読にしないためである。修正後の2回の測定では発生0（周回の長さは Run の数で変わるため、再び起こりうる）。仕様を変えずに直すには、runs・workers を tasks などと別の周回にする必要があり、受け箱・頂点の memo の世代の意味が変わるので本件では直していない。案：unavailable のときだけサーバーが次の読みの後に1回だけ照合し直す（書き込み前なので二重の作用はない。待つ上限を周回1回分にし、照合のやり直しで選び・一覧・可視性はサーバーに分からないため、画面の再確認は効かない。対象の未読と sortAt が変わらないことは再照合で守られる）。
+
+確かめられず：OS の通知と完了の点の作用（OS の通知を読む手段を使っていない）、別の検証用端末での表示（127.0.0.1 だけで待ち受けた）。片付け：試験用のサーバー・Chrome は停止し、プロファイルを削除した。.workbench/i5 に一時スクリプトと抽出した観測だけが残る（Git 管理外）。
