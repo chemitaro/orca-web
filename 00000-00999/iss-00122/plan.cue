@@ -8,7 +8,7 @@ steps: {
 	"S-04": {title: "末尾の読みと枠での実描画を識別できるようにする", realizes: ["R-02", "F-01"], status: "done", after: ["S-03"], session: "ui"}
 	"S-05": {title: "開いた未読だけを固定し可視時に一度送る。方針と案内を更新する", realizes: ["R-01", "R-02", "R-04", "R-05", "F-01", "F-03"], status: "done", after: ["S-04"], session: "ui"}
 	"S-06": {title: "I5 の隔離受け入れで既読の作用と時刻の前提を判定する", realizes: ["R-01", "R-02", "R-04", "R-05", "F-04"], status: "done", after: ["S-05"], session: "ui"}
-	"S-07": {title: "復元時に頂点の判定が分かるまで最長15秒待ち、I5 の復元を再確認する", realizes: ["R-01", "R-02", "R-05", "F-01", "F-04"], status: "todo", after: ["S-06"], session: "ui"}
+	"S-07": {title: "復元時に頂点の判定が分かるまで最長15秒待ち、I5 の復元を再確認する", realizes: ["R-01", "R-02", "R-05", "F-01", "F-04"], status: "done", after: ["S-06"], session: "ui"}
 }
 tests: {
 	"T-01": {title: "AC7 偽輸送で正しい要求の厳密な形と1回を確認。read=false、mark、clear、worktree.set、欠落・空・複数鍵、時刻なし・文字列・負数・小数・NaN・Infinity・安全整数外、余分な鍵や封筒を0回とし、0は通す。既存3門でも setRead を拒否", verifies: ["R-04", "F-03"]}

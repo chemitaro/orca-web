@@ -106,3 +106,24 @@ workers.stale の原因：orchestration の周回（runs・workers の後に tas
 - 前回合格後の変更依頼に対する初回審査（通算第3回）。main `fb1ff0fb13485a976fffb614f5f4ce17a0f22a81`、`.workbench/spec-review/iss-00122/` で主・副とも前回のセッションを --resume。主 Opus 5.5 / high は `round-3.json`（P2 1件、P3 0件）、副 GPT-6.3 Astra / high は `secondary/round-3.json`（P2 2件、P3 1件）。各 round-3.check.json は valid、pass、P0・P1 各0件。副の初回起動失敗は機械的失敗で、同じ設定で復旧。Gemini は main の固定コミットに仕様が含まれず未取得。
 - 主は Bash の権限エラーで独自のハッシュ計算と git show ができず、文書と実測記録を確認。副と仕様担当が 85f838e の差分と文書の固定値を照合した。作業ツリーの digest 一致、Workbench はレビュー出力以外の変更なし。spec-dock scope check iss-00122 はエラー・警告とも0件。
 - 主 P2 は S-07 の実機再測定前に新たな区切りレビューがない点。副 P2 は S-06 が done でも OS 通知・完了の点・別端末が未確認である点と、時刻差だけでは記録到達の遅れを分離できない点。副 P3 は worker のベル表示判断の記述差（iss-00119/report.md 末尾で非表示に決定済み）。仕様だけが合格。S-07 の実装と隔離再測定は未実施で、必須観測が欠ければ受け入れは合格にしない。
+
+### Phase B S-07（復元の保留と I5 第3回）
+
+2026-12-13、ui 担当（Opus 5.5 / medium）。c9d0391 `fix(activity-read): 復元時の一覧判定と既読予約を制御`。`web/activity-read.js` の `createRestoreHold` を、最初の一覧の読みの開始で期限（15秒）を1回だけ決め、採用した成功の一覧で reduceSelection の後も対象を選び、対象が一意で `bell.known === true` の最初の回に描く前に解く形にした（`observe`）。期限に達したら（タイマーか、遅れたタイマーより先の一覧の採用で）時間切れとして解き、その最初の枠は `frameCreated()` が偽を返して `createActivityController.frameChanged(frame, { reserve: false })` で予約しない。選びの解除・別の頂点・メンバーへの切替・下書き・pagehide は `discard` で保留とタイマーを捨て、通常の手順で開く。同じ行の再クリックと切替確認の取消しは保留を保つ。`web/apexes.js` の配線、AGENTS.md・README.md の案内を合わせた。
+
+- Red：test/web/activity-read.test.ts の T-11・T-12（`observe is not a function`）、test/web/apexes-navigation.test.ts の配線の試験。Green：`node --test test/web/activity-read.test.ts test/web/apexes-navigation.test.ts test/server/activity-read.test.ts` 41件成功。
+- `npm run lint` 成功（既存 info 1件）、`npm test` 1534件成功、`npm run build` 成功。
+
+I5 第3回（c9d0391、S-06 と同じ隔離条件。`.workbench/i5/serve.ts` を 127.0.0.1:8795 だけで、検証先1件ずつに固定。遮断の発生0。空のプロファイルの Chrome を CDP で操作、Browser.close で終了しプロファイル削除。書き込みは bell-verify の検証先2件だけ）。各回とも試験用サーバーを起動して見る人のいない状態で置き、検証先に無害な返答を起こして未読を確かめてから `?apex=` で開いた。
+
+| 項目 | 結果 |
+|---|---|
+| 見る人のいない間の後の復元（端末） | 合格。最初の一覧は known=false（前値は既読）、10.25秒後の一覧で known=true・unread=true になり、そこで初めて枠を作り、描画後に POST 1回・輸送1回・applied=true・submitted。直後の ps で端末の unread=false、Chat は不変。snapshot の到着 − sortAt は約36.7秒（2000ms の境界から遠い）。 |
+| 見る人のいない間の後の復元（構造化 Chat） | 合格。最初の一覧は known=false（前値は未読・前の時刻）、約10.1秒後に known=true・unread=true（新しい sortAt）で枠を作り、POST 1回・submitted（固定は新しい sortAt）。ps で Chat の unread=false、端末は不変。snapshot の到着 − sortAt は約24.0秒。 |
+| 開いた後の次の返答 | 合格（両種）。開いたままの返答の未読が、ps 5回（端末）・6回（Chat）で残り、輸送・POST は1回のまま。 |
+| 手動の選択 | 合格（端末）。`?apex=` なしで開き、未読の頂点の行を押すとすぐ枠を作り、POST 1回・submitted。待たない。 |
+| worktree の旗 | 維持（unread・hasHostSidebarActivity は真のまま）。 |
+| 15秒の時間切れ・選び直し・下書き・pagehide | 実機では起こしていない（自然に15秒を越える例がない）。自動試験 T-12 で確認。 |
+| OS の通知・完了の点、別の検証用端末 | 確かめられず（S-06 と同じ理由）。 |
+
+片付け：試験用のサーバー（端末・Chat）と Chrome を停止、プロファイルを削除。.workbench/i5 に一時スクリプトと抽出した観測（s07-*）だけが残る（Git 管理外）。検証先の Chat は最後の返答が未読のまま残る。
