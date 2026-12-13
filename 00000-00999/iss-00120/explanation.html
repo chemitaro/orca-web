@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>説明資料</title>
+<link rel="stylesheet" href="../../../design-system/ds.css">
+<!-- ▼ 説明資料の本文（Markdown）。編集するのはこのブロックだけです。 -->
+<script type="text/markdown" id="ds-source">
+---
+title: 指揮の画面で未読の返答を見つける
+lead: 新着の点は、頂点自身の返答が Orca で未読のときに付きます。
+---
+
+## どこに並ぶか
+
+対応が必要・作業中・完了の各列で、点の付いた頂点が新しい順に先に並びます。返答の時刻が分からない未読は、時刻が分かる未読の後に続きます。配下だけに未読があっても頂点の順は変わりません。
+
+## 眠っている頂点の例
+
+眠っている頂点に未読がある間は、完了列の上で見つけられます。Orca で既読になったことを読み取ると、点が消えて元の段に戻ります。選んでいた会話はそのままです。
+
+## 点が消えない場合
+
+この変更では、Web で会話を開いても既読を送りません。Orca の判定が一時的に読めないときは前の表示を保ちます。まだ一度も判定が取れていない頂点には点を付けません。
+</script>
+<script src="../../../design-system/ds.js"></script>
+</head>
+<body></body>
+</html>
