@@ -484,6 +484,7 @@ function completeTab(t: unknown) {
     optionalId(t.parentTabId) &&
     optionalId(t.leafId) &&
     optionalId(t.terminal) &&
+    optionalId(rec(status)?.paneKey) &&
     (role == null || (isRecord(role) && optionalId(role.parentPaneKey) && optionalId(role.dispatchId)))
   );
 }
@@ -561,8 +562,9 @@ export function createStateReader(cli: ReadOnlyOrcaCli, rpc: RpcTransport): Stat
   ): Promise<SourceRead<T[]>> {
     const items: T[] = [];
     let incomplete = false;
-    // worker-list：どのページかで分かった総件数の最大と、全ページの生の行の数（D-05）。
-    let rows = 0;
+    // worker-list：どのページかで分かった総件数の最大と、全ページの一意な dispatchId（D-05）。重なりは確認不能。
+    const dispatches = new Set<unknown>();
+    let duplicated = false;
     let knownTotal: number | null = null;
     const seen = new Set<string>();
     let cursor: string | null = null;
@@ -576,14 +578,19 @@ export function createStateReader(cli: ReadOnlyOrcaCli, rpc: RpcTransport): Stat
       if (key === 'workers') {
         const meta = rec(o.result.page);
         const total = num(meta?.total);
-        rows += (o.result[key] as unknown[]).length;
+        for (const w of o.result[key] as unknown[]) {
+          const id = isRecord(w) ? w.dispatchId : undefined;
+          if (dispatches.has(id)) duplicated = true;
+          dispatches.add(id);
+        }
         if (total !== null) knownTotal = Math.max(knownTotal ?? total, total);
         if (
           !(o.result[key] as unknown[]).every(completeWorker) ||
           typeof meta?.hasMore !== 'boolean' ||
           (meta.hasMore && !identifier(cursor)) ||
           o.result.truncated === true ||
-          (!meta.hasMore && knownTotal !== null && knownTotal > rows)
+          duplicated ||
+          (!meta.hasMore && knownTotal !== null && knownTotal > dispatches.size)
         )
           incomplete = true;
       }

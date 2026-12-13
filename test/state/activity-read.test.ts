@@ -253,3 +253,50 @@ test('FQG-004：worker-list の先のページで分かった総件数に、全�
   assert.ok(full.ok);
   assert.equal(full.activityIncomplete, undefined);
 });
+
+test('S-FQG-002：worker-list のページの間や中で同じ dispatchId が重なれば、件数が揃っても確認不能', async () => {
+  for (const pages of [
+    {
+      first: { workers: [{ dispatchId: 'd1' }], page: { hasMore: true, nextCursor: 'c2', total: 2 } },
+      c2: { workers: [{ dispatchId: 'd1' }], page: { hasMore: false } },
+    },
+    { first: { workers: [{ dispatchId: 'd1' }, { dispatchId: 'd1' }], page: { hasMore: false } } },
+  ] as Record<string, Record<string, unknown>>[]) {
+    const cli = {
+      async json(args: string[]) {
+        const at = args.indexOf('--cursor');
+        return { ok: true, result: pages[at < 0 ? 'first' : (args[at + 1] ?? '')] };
+      },
+    } as unknown as ReadOnlyOrcaCli;
+    const read = await createStateReader(cli, {} as RpcTransport).workers();
+    assert.ok(read.ok);
+    assert.equal(read.activityIncomplete, true, JSON.stringify(pages));
+  }
+});
+
+test('S-FQG-003：端末のタブの agentStatus.paneKey が別の端末を示せば、共有状態でも直読だけでも書き込み0回', async () => {
+  const status = (pane: string) => ({ agentType: 'codex', providerSession: { id: 'secret' }, paneKey: pane });
+  // 一致していれば通る。
+  const same = fixture();
+  same.tab.agentStatus = status('tab:leaf');
+  await same.poller.snapshot();
+  assert.equal(await same.check(), 'submitted');
+  // 共有状態から食い違う。
+  const shared = fixture();
+  shared.tab.agentStatus = status('other:leaf');
+  await shared.poller.snapshot();
+  assert.notEqual(await shared.check(), 'submitted');
+  assert.deepEqual(shared.sent, []);
+  // 直読で初めて食い違う。
+  const direct = fixture();
+  await direct.poller.snapshot();
+  direct.tab.agentStatus = status('other:leaf');
+  assert.notEqual(await direct.check(), 'submitted');
+  assert.deepEqual(direct.sent, []);
+  // 型の不正な paneKey は欠落とみなさず確認不能。
+  const bad = fixture();
+  bad.tab.agentStatus = { agentType: 'codex', providerSession: { id: 'secret' }, paneKey: 1 };
+  await bad.poller.snapshot();
+  assert.equal(await bad.check(), 'unavailable');
+  assert.deepEqual(bad.sent, []);
+});

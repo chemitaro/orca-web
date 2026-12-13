@@ -102,6 +102,8 @@ function matchTab(tabs: OrcaTabSnapshot[], request: ActivityRequest, paneKey: st
           return null;
       } else if (
         !tab.terminal?.trim() ||
+        // Orca が示す会話の paneKey が、親タブと leaf から作る宛先と食い違えば照合しない（S-FQG-003）。
+        (tab.agentStatus?.paneKey != null && tab.agentStatus.paneKey !== paneKey) ||
         role?.dispatchId != null ||
         role?.parentPaneKey != null ||
         tab.activitySessionKey !== request.sessionKey

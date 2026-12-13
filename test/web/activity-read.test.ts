@@ -5,13 +5,16 @@ import { test } from 'node:test';
 import {
   ACTIVITY_PATH,
   createActivityController,
+  createEvidenceRecorder,
   createRestoreHold,
   decideActivity,
+  ensureDraftFrame,
   initialEvidence,
   readFrameEvidence,
   reduceEvidence,
   reserveActivity,
 } from '../../web/activity-read.js';
+import { createDraftSender, DRAFT_TYPE, READY_TYPE } from '../../web/embed/draft-receiver.js';
 import { createWriter } from '../../web/write.js';
 
 const AGENT = 'chat:c';
@@ -149,7 +152,9 @@ test('T-06：枠の画面は接続ごとに証拠を記録し、描き終えた�
   assert.match(code, /type: 'connect', connection/);
   assert.match(code, /type: 'pause'/);
   assert.match(code, /'pagehide'/);
-  assert.match(code, /publishEvidence\(document, evidence\)/);
+  // 記録は createEvidenceRecorder の1か所（振る舞いは S-FQG-004 の試験）。
+  assert.match(code, /createEvidenceRecorder\(\{ doc: document, win: window, agentId \}\)/);
+  assert.equal([...code.matchAll(/publishEvidence|reduceEvidence/g)].length, 0);
 });
 
 // ---- S-05：予約と一回性（T-07〜09） ----
@@ -741,4 +746,100 @@ test('T-08 FQG-003：トークン待ちの間の一覧で同じ未読を確か�
     assert.equal(posted(h).length, 0);
     assert.ok(h.sends.length <= 1);
   }
+});
+
+test('P-FQG-001：［頂点に伝える］は、保留中でも pagehide の後でも、枠を作ってから下書きを渡し、その枠の ready で1回だけ届ける', () => {
+  for (const after of ['holding', 'abandoned', 'mounted'] as const) {
+    const r = restore();
+    r.hold.started();
+    if (after === 'abandoned') r.hold.abandon();
+    const posts: unknown[] = [];
+    const reserves: boolean[] = [];
+    const sender = createDraftSender({
+      selfOrigin: 'http://o',
+      onResult: () => {},
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    let frame: { contentWindow: { postMessage: (m: unknown) => void } } | null = null;
+    // apexes.js の renderPane → noteFrame の代わり：保留中は枠を作らず、作ったら送り手と予約に知らせる。
+    const render = () => {
+      if (r.hold.holding() || frame) return;
+      frame = { contentWindow: { postMessage: (m: unknown) => posts.push(m) } };
+      sender.frameCreated(frame);
+      reserves.push(r.hold.frameCreated());
+    };
+    if (after === 'mounted') {
+      r.hold.discard();
+      render();
+    }
+    const before = frame;
+    ensureDraftFrame(r.hold, () => frame !== null, render);
+    sender.send('下書き');
+    render();
+    assert.ok(frame, after);
+    if (after === 'mounted') assert.equal(frame, before, '今の枠は作り直さない');
+    sender.handleMessage({
+      origin: 'http://o',
+      source: (frame as { contentWindow: unknown }).contentWindow,
+      data: { type: READY_TYPE },
+    });
+    assert.deepEqual(posts, [{ type: DRAFT_TYPE, text: '下書き' }], after);
+    // pagehide で捨てた元の復元からは予約しない。保留中の利用者の操作は通常の手順。
+    if (after === 'abandoned') assert.deepEqual(reserves, [false]);
+    if (after === 'holding') assert.deepEqual(reserves, [true]);
+  }
+});
+
+test('S-FQG-004：子の記録は出来事から証拠を文書に置き、親の枠へ知らせ、親はその文書から読んで1回だけ送る', async () => {
+  // 合成した子の文書と窓。親の iframe 要素は知らせを数える。
+  let notices = 0;
+  class Ev {
+    type: string;
+    constructor(type: string) {
+      this.type = type;
+    }
+  }
+  const childDoc: Record<string, unknown> = { visibilityState: 'visible' };
+  const frame: Record<string, unknown> = {
+    dataset: { agentId: AGENT, compose: 'on' },
+    contentDocument: childDoc,
+    ownerDocument: { defaultView: { Event: Ev } },
+    dispatchEvent: (e: Ev) => {
+      if (e.type === 'orca-web-activity') notices++;
+      return true;
+    },
+  };
+  const win = { frameElement: frame };
+  const recorder = createEvidenceRecorder({ doc: childDoc, win, agentId: AGENT });
+  const stateOf = () => (readFrameEvidence(frame)?.evidence as { state?: string } | null | undefined)?.state;
+  assert.equal(stateOf(), 'waiting', '初めから置く');
+  const sends: unknown[] = [];
+  const page = { frame, selectedId: AGENT, memberView: false, doc: list(item()), error: null, visible: true };
+  const controller = createActivityController({
+    current: () => page,
+    read: readFrameEvidence,
+    send: async (body: unknown, beforeSend: () => boolean) => {
+      if (beforeSend()) sends.push(body);
+      return { status: 200, body: { ok: true, result: 'submitted' } };
+    },
+  });
+  controller.frameChanged(frame);
+  // 描く前（接続・最初の文書）は送らない。
+  recorder.note(connect(1));
+  recorder.note(snapshot(1, 1));
+  controller.evaluate();
+  await flush();
+  assert.equal(sends.length, 0);
+  // 描き終えた知らせで rendered を置き、親は読んで1回だけ送る。
+  recorder.note({ type: 'rendered', generation: 1, rows: 1 });
+  assert.equal(stateOf(), 'rendered');
+  assert.ok(notices >= 3, '変化のたびに親へ知らせる');
+  controller.evaluate();
+  controller.evaluate();
+  await flush();
+  assert.deepEqual(sends, [{ agentId: AGENT, worktreeId: 'w', sessionKey: KEY, observedSortAt: 10_000 }]);
+  // 失効は置き直す。
+  recorder.note({ type: 'leave' });
+  assert.equal(stateOf(), 'expired');
 });

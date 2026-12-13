@@ -27,6 +27,7 @@ import {
   ACTIVITY_PATH,
   createActivityController,
   createRestoreHold,
+  ensureDraftFrame,
   readFrameEvidence,
 } from './activity-read.js';
 import { buildApexCards, buildDraftText, draftNotice, paneFrameTarget } from './apexes-cards-view.js';
@@ -328,11 +329,8 @@ els.paneHead.addEventListener('click', (event) => {
     // メンバーの枠なら頂点の枠に作り直してから（送り手は新しい枠の準備の知らせを待つ）。
     if (!changeFrame(null)) return;
     draftResult = null;
-    // 復元の保留中は枠がない。保留を解いて先に枠を作り（送り手に知らせ）、その枠の準備を待って下書きを渡す。
-    if (restoreHold.holding()) {
-      restoreHold.discard();
-      renderPane();
-    }
+    // 枠がなければ（復元の保留中・pagehide の後の復帰）先に作り（送り手に知らせ）、その枠の準備を待って下書きを渡す。
+    ensureDraftFrame(restoreHold, () => mountedFrame !== null, renderPane);
     draftSender.send(buildDraftText(card));
     renderPane();
   }

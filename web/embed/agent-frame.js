@@ -17,7 +17,7 @@
 // 親の iframe 要素へ知らせる（activity-read.js）。本文・トークンは置かない。前のページの読みや再描画は証拠にしない。
 // 文字はすべて textContent で入れる（会話の本文、ツールの出力、題名、送る本文、質問と選択肢は信頼しないデータ）。
 
-import { initialEvidence, notifyParent, publishEvidence, reduceEvidence } from '../activity-read.js';
+import { createEvidenceRecorder, notifyParent } from '../activity-read.js';
 import { createPollLoop } from '../poll-loop.js';
 import { createWriter } from '../write.js';
 import {
@@ -212,20 +212,13 @@ const rowOptions = (now) => ({
   onOpenControl: mountOpen,
 });
 
-/** 描画の証拠（iss-00122）。変われば文書に置き直して親へ知らせる。 */
-let evidence = initialEvidence();
-function noteEvidence(event) {
-  const next = reduceEvidence(evidence, event, agentId);
-  if (next === evidence) return;
-  evidence = next;
-  publishEvidence(document, evidence);
-  notifyParent(window);
-}
+/** 描画の証拠（iss-00122）。変われば文書に置き直して親へ知らせる（初めの状態は作ったときに置く）。 */
+const evidenceRecorder = createEvidenceRecorder({ doc: document, win: window, agentId });
+const noteEvidence = (event) => evidenceRecorder.note(event);
 /** renderChat が描いた世代と行数（変換中で描かなければ null）を証拠に渡す。 */
 function noteDrawn(drawn) {
   if (drawn) noteEvidence({ type: 'rendered', ...drawn });
 }
-publishEvidence(document, evidence);
 window.addEventListener('pagehide', () => noteEvidence({ type: 'leave' }));
 document.addEventListener('visibilitychange', () => notifyParent(window));
 

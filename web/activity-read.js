@@ -108,6 +108,25 @@ export function notifyParent(win) {
   }
 }
 
+/**
+ * 子（/embed/agent）の証拠の記録。出来事を reduceEvidence で進め、変われば文書に置き直して親の枠へ知らせる。
+ * 初めの状態は作ったときに置く。
+ * @param {{ doc: any, win: any, agentId: string }} deps
+ */
+export function createEvidenceRecorder({ doc, win, agentId }) {
+  let state = initialEvidence();
+  publishEvidence(doc, state);
+  return {
+    note(event) {
+      const next = reduceEvidence(state, event, agentId);
+      if (next === state) return;
+      state = next;
+      publishEvidence(doc, state);
+      notifyParent(win);
+    },
+  };
+}
+
 const hasTried = (tried, agentId, sortAt) => tried.get(agentId)?.has(sortAt) === true;
 
 /**
@@ -346,4 +365,17 @@ export function createRestoreHold({ target, now, schedule, cancel, onTimeout, ti
       return reserve;
     },
   };
+}
+
+/**
+ * ［頂点に伝える］の前に、下書きの宛先の枠を用意する（D-01、P-FQG-001）。
+ * 復元の保留中なら利用者の操作として保留を捨てる。pagehide で捨てた復元（abandoned）は捨て直さず、
+ * その後に作る最初の枠は予約しないまま。今の枠がなければ下書きを渡す前に描いて作る（送り手は新しい枠の ready を待つ）。
+ * @param {{ holding: () => boolean, discard: () => void }} hold
+ * @param {() => boolean} hasFrame
+ * @param {() => void} render
+ */
+export function ensureDraftFrame(hold, hasFrame, render) {
+  if (hold.holding()) hold.discard();
+  if (!hasFrame()) render();
 }

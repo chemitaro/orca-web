@@ -277,10 +277,8 @@ test('iss-00122 T-07・T-09：入口は枠の作り直しで既読の予約を�
   const frame = /function changeFrame\(next\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
   assert.ok(frame.indexOf('restoreHold.discard();') > frame.indexOf('mayLeaveFrame('));
   const tell = /cardAction === 'tell'([\s\S]*?)draftSender\.send\(/.exec(entry)?.[1] ?? '';
-  // FQG-001：保留中は枠がないので、保留を解いて枠を作って（送り手に知らせて）から下書きを渡す。
-  const discard = tell.indexOf('restoreHold.discard();');
-  const mountFirst = tell.indexOf('renderPane();', discard);
-  assert.ok(discard > tell.indexOf('changeFrame(null)'), '下書きは保留を解いて枠を用意してから');
-  assert.ok(discard > tell.indexOf('restoreHold.holding()'), '保留中だけ先に枠を作る');
-  assert.ok(mountFirst > discard, '下書きを渡す前に枠を作る');
+  // P-FQG-001：枠がなければ（保留中・pagehide の後）先に作ってから下書きを渡す（振る舞いは activity-read.test.ts）。
+  const ensure = tell.indexOf('ensureDraftFrame(restoreHold, () => mountedFrame !== null, renderPane);');
+  assert.ok(ensure > tell.indexOf('changeFrame(null)'), '下書きは枠を用意してから');
+  assert.ok(ensure >= 0);
 });
