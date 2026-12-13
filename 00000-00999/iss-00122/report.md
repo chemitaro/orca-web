@@ -50,3 +50,7 @@ fce032fe26ffd8be25267cdf9dab689f64ec46c0。T-04・05 は未実装、クエリ付
 ### Phase B S-05
 
 e71fae4。T-07〜09 は ACTIVITY_PATH 等の未実装（SyntaxError: export なし）と apexes-navigation の配線の検査の失敗で Red の後、node --test test/web/activity-read.test.ts test/server/activity-read.test.ts test/web/apexes-navigation.test.ts 37件成功。親は枠の作り直しのときだけ一覧の一意な既知の未読を固定し（前値・時刻なし・取得の誤り・メンバー・compose off は固定しない、sortAt 0 は可）、一覧で確かめられなくなれば捨てて補充しない。試行済みはトークン前に同期で登録し、POST 直前に世代・枠・子の文書・選び・一覧・可視性・鍵を再確認。sendOnce は 401 でも送り直さず redirect: error。501 でページの間停止。?apex= の復元は最初の読みの終わりか開始から15秒まで枠を作らない。T-09 は合成の親と枠の文書から実 HTTP・実トークン・偽輸送まで両種で setRead 1回（paneKey 1件、read true、20）、開き直しで0回、応答後も bell は未読のまま。AGENTS.md・README.md に操作・対象・制限・副作用を記載。npm run lint（既存 info 1件）、npm test（1528件）、npm run build、git diff --check 成功。実機への送信と実 Orca につないだ起動はしていない。
+
+### Phase B 区切りのレビュー（S-05 後）
+
+範囲 fb1ff0fb..e71fae406555b5500968b89b0e31111939eb0411（clean）。review-run run --kind code、anthropic Opus 5.5（claude-opus-5-5）/ high、axis both、--billing なし。正本は requirement・design・plan（plan は status 更新後の sha256 c940755d…）。記録は worktree の `.workbench/code-review/iss-00122-s05/round-1.json`・`round-1.check.json`（valid、pass、P0=0、P1=0、P2=0、P3=0）。1回目の起動は spec-dock/templates 配下の .workbench との曖昧さで exit 64（レビュー前の機械的な失敗）。worktree 直下に Git 無視の .workbench を作って再実行した。Gemini は正本が Git 管理外のため gemini-lane.md §3・5 により未取得（送信なし）。レビュアーが挙げた安全側の残りリスク：一覧の完全性の欠けで unavailable になる、休止からの再開 snapshot の前に保った証拠で試しうる（サーバーが鍵を照合）、並行2要求の分散の一回性は保証外（設計どおり）。次は S-06（I5）で、検証先の準備は統括が手配する。
