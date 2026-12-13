@@ -161,3 +161,7 @@ I5 第3回（c9d0391、S-06 と同じ隔離条件。`.workbench/i5/serve.ts` を
 - 主はシェルの権限エラーで独自のハッシュ計算、作業ツリーと実測記録・候補の確認ができず、固定文書を審査。副は候補 2de588a の関連実装と実測記録も照合した。副と仕様担当が正本の SHA-256 と作業ツリーを確認。両レーンの文書は一致し、レビュー前後の作業ツリーの digest は同一。Workbench の変更はレビュー出力のみ。spec-dock scope check iss-00122 はエラー・警告とも0件。
 - 副 P2 は実測では閲覧までの時間と記録到達の遅れを分離できず、2秒時点での到達は未実証。副 P3 は worker のベル表示に関する判断待ちと決定済みの記述差（iss-00119/report.md 末尾で非表示に決定）。いずれも情報として記録。
 - 合格したのは改訂仕様。最終品質ゲートは別途判定する。CI 合格後に統括が本人に3項目の確認とマージを依頼し、確認後に本人がマージする。
+
+### Phase C 最終品質ゲート
+
+2026-12-13、最終品質ゲート担当（Opus 5.5 / medium）。合格のコミット 2de588a。元のキャンペーン（.workbench/final-quality-gate/iss-00122-fqg/）は2回で合格せず（主・副の P1：復元の保留中と pagehide 後の下書き、トークン待ち中の失効、pagehide 後の予約、worker-list の総件数と重複、端末の agentStatus.paneKey、証拠の公開の試験、I5 の必須観測）、347173a と 2de588a で直した。収束しないときの手順で外部の分析（ChatGPT strict・Gemini）を取り、I5 の項目は本人の判断で AC9 と I5 の受け入れを改訂した。回復のキャンペーン（.workbench/final-quality-gate/iss-00122-fqg-recovery/、1回だけ）で主レーン（openai gpt-6.3-astra / high）pass・P0〜P3 0件、テスト（lint・test 1540件・build）合格。2人目の ChatGPT は3回とも取れず（形式不正2回、送信失敗1回）、計画どおり代わりの review-run（gpt-6.3-astra / high）を使い、その P1 1件（試験の頑健さ）は同じ候補の I5 追加観測を根拠にコードを変えずに決着した。記録は closure.md。
