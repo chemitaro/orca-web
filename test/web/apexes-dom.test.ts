@@ -21,7 +21,7 @@ import {
   renderSection,
   startApexPolling,
 } from '../../web/apexes-dom.js';
-import { boardColumns, buildApexesView } from '../../web/apexes-view.js';
+import { boardColumns, buildApexesView, buildPane, initialSelection, reduceSelection } from '../../web/apexes-view.js';
 import { createDraftSender } from '../../web/embed/draft-receiver.js';
 import { agent, fact, input, NOW, repo, worktree } from '../inbox/fixture.ts';
 
@@ -1078,4 +1078,87 @@ test('iss-00114 T-08：style.css は札と2行の題名を省略（ellipsis）�
   assert.match(narrow.slice(0, narrow.indexOf('@media', 10)), /\.apexes-page \.apex-live-node \{\s*--indent: 8px/);
   const html = await readFile(new URL('../../web/apexes.html', import.meta.url), 'utf8');
   assert.ok(html.includes('<link rel="stylesheet" href="/embed/model-chip.css" />'));
+});
+
+test('iss-00120 T-08：一覧→選択→並びの変更→欠測・取得失敗→既読で畳む段へ戻る間、選びと枠（参照・src・入力）を保ち、選び直さない', () => {
+  const items = (bells: Record<string, unknown>) =>
+    ['a', 'b', 'sel'].map((id) => ({
+      id,
+      group: id === 'sel' ? 'sleeping' : 'done_recent',
+      status: 'done',
+      mark: 'done',
+      worktreeId: 'wt',
+      lastActivityAt: new Date(NOW).toISOString(),
+      bell: bells[id] ?? { known: true, unread: false, sortAt: null },
+    }));
+  const docOf = (bells: Record<string, unknown>) => ({
+    schema: 'orca-web.apexes/v1',
+    stale: false,
+    project: null,
+    counts: {},
+    items: items(bells),
+    unlinked: [],
+  });
+  const unread = { known: true, unread: true, sortAt: 500 };
+  const sequence: [string, ReturnType<typeof docOf> | null][] = [
+    ['並びの変更（選んだ頂点が完了の先頭へ移る）', docOf({ sel: unread })],
+    ['欠測（前値で同じ並び）', docOf({ sel: { known: false, unread: true, sortAt: 500 } })],
+    ['取得失敗（前の文書のまま）', null],
+    ['既読で眠っている段へ戻る', docOf({ sel: { known: true, unread: false, sortAt: 500 } })],
+  ];
+  for (const [width, member] of [
+    ['wide', null],
+    ['narrow', null],
+    ['wide', { id: 'm1', title: 'メンバー' }],
+    ['narrow', { id: 'm1', title: 'メンバー' }],
+  ] as const) {
+    const label = `${width}/${member ? 'member' : 'apex'}`;
+    let lastDoc = docOf({});
+    let selection = initialSelection('?apex=sel', { wide: width === 'wide' });
+    selection = reduceSelection(selection, { type: 'document', doc: lastDoc });
+    assert.equal(selection.id, 'sel', label);
+    const box = slot();
+    const mount = () => {
+      const pane = buildPane(lastDoc, selection, { now: NOW, remembered: null });
+      const target = paneFrameTarget(pane.header?.id ?? '', member);
+      return mountAgentFrame(box, target.id, { compose: target.compose }) as FakeElement & { draft?: string };
+    };
+    const frame = mount();
+    frame.draft = '入力中の文';
+    const src = frame.src;
+    for (const [step, doc] of sequence) {
+      if (doc) lastDoc = doc;
+      const next = reduceSelection(selection, { type: 'document', doc: lastDoc });
+      assert.equal(next, selection, `${label} ${step}: 選びの状態は同じもの（URL を書き換えない）`);
+      const view = buildApexesView(lastDoc, { now: NOW, selectedId: selection.id });
+      const where = view.sections.find((s: { rows: { key: string }[] }) => s.rows.some((r) => r.key === 'sel'));
+      assert.ok(where, `${label} ${step}: 1つの段にある`);
+      assert.equal(
+        view.sections
+          .flatMap((s: { rows: { key: string }[] }) => s.rows)
+          .filter((r: { key: string }) => r.key === 'sel').length,
+        1,
+      );
+      const again = mount();
+      assert.equal(again, frame, `${label} ${step}: 同じ iframe`);
+      assert.equal(again.src, src);
+      assert.equal(again.draft, '入力中の文');
+    }
+    const last = buildApexesView(lastDoc, { now: NOW, selectedId: selection.id });
+    assert.equal(
+      last.sections.find((s: { key: string }) => s.key === 'sleeping')?.collapsed,
+      true,
+      '戻り先の段は畳んだまま（勝手に開かない）',
+    );
+  }
+});
+
+test('iss-00120 T-08：入口は文書の読み・失敗で選び直さず、畳んだ段を開くのは利用者の開閉だけ。書き込みの口は増えない', async () => {
+  const entry = await readFile(new URL('../../web/apexes.js', import.meta.url), 'utf8');
+  const load = /async function load\(isCurrent\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
+  assert.doesNotMatch(load, /changeSelection|type: 'select'/);
+  assert.match(load, /reduceSelection\(selection, \{ type: 'document', doc: lastDoc \}\)/);
+  assert.match(load, /lastError = error\.message;/, '失敗は前の文書を保つ');
+  assert.equal([...entry.matchAll(/writer\.send\(/g)].length, 1);
+  assert.doesNotMatch(entry, /localStorage\.setItem|setItem\(/);
 });

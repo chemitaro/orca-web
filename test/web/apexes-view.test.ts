@@ -523,3 +523,95 @@ test('iss-00106 T-01：boardColumns は対応が必要・作業中・完了の3�
     [0, 0, 0],
   );
 });
+
+// --- 未読の並びと表示段（iss-00120 T-07） ---
+
+// biome-ignore lint/suspicious/noExplicitAny: hand-made documents for the pure functions
+const docOf = (items: any[]): any => ({
+  schema: 'orca-web.apexes/v1',
+  stale: false,
+  project: null,
+  counts: {},
+  items,
+  unlinked: [],
+});
+const bellItem = (id: string, group: string, bell: unknown, lastActivityAt = ago(HOUR)) => {
+  const status = group === 'working' ? 'working' : group === 'needs_action' ? 'needs_action' : 'done';
+  return item({ id, group, status, mark: status === 'needs_action' ? 'waiting' : status, bell, lastActivityAt });
+};
+const keysIn = (view: { sections: { key: string; rows: { key: string }[] }[] }, key: string) =>
+  view.sections.find((s) => s.key === key)?.rows.map((r) => r.key);
+const read = { known: true, unread: false, sortAt: 999 };
+const at = (sortAt: number | null, known = true) => ({ known, unread: true, sortAt });
+
+test('T-07：各列で未読を sortAt の降順、時刻のない未読、それ以外の順に置く。既読の最近の活動より未読が先、同順位は入力順', () => {
+  for (const group of ['needs_action', 'working']) {
+    const doc = docOf([
+      bellItem('r', group, read, ago(1)),
+      bellItem('n1', group, at(null)),
+      bellItem('u1', group, at(100)),
+      bellItem('x', group, undefined),
+      bellItem('u2', group, at(300, false)),
+      bellItem('n2', group, at(null, false)),
+      bellItem('u3', group, at(100)),
+    ]);
+    assert.deepEqual(
+      keysIn(buildApexesView(doc, { now: NOW }), group),
+      ['u2', 'u1', 'u3', 'n1', 'n2', 'r', 'x'],
+      group,
+    );
+  }
+});
+
+test('T-07：畳む段の未読は完了の開いた段へ移して混ぜ、元の段に重ねない。既読になれば元の段へ戻る。元の文書は変えない', () => {
+  const items = [
+    bellItem('recent-read', 'done_recent', read, ago(1)),
+    bellItem('older', 'done_older', at(null)),
+    bellItem('recent', 'done_recent', at(200)),
+    bellItem('asleep', 'sleeping', at(300)),
+    bellItem('unsure', 'unknown', at(200)),
+    bellItem('older-read', 'done_older', read),
+    bellItem('asleep-read', 'sleeping', { known: false, unread: null, sortAt: null }),
+  ];
+  const doc = docOf(items);
+  const before = JSON.stringify(doc);
+  const view = buildApexesView(doc, { now: NOW });
+  assert.deepEqual(keysIn(view, 'done_recent'), ['asleep', 'recent', 'unsure', 'older', 'recent-read']);
+  assert.deepEqual(keysIn(view, 'done_older'), ['older-read']);
+  assert.deepEqual(keysIn(view, 'sleeping'), ['asleep-read']);
+  assert.deepEqual(keysIn(view, 'unknown'), []);
+  for (const section of view.sections) assert.equal(section.count, section.rows.length, section.key);
+  const all = view.sections.flatMap((s: { rows: { key: string }[] }) => s.rows.map((r) => r.key));
+  assert.equal(new Set(all).size, all.length, '重ならない');
+  assert.deepEqual(
+    view.sections.map((s: { key: string; collapsed: boolean }) => [s.key, s.collapsed]),
+    [
+      ['needs_action', false],
+      ['working', false],
+      ['done_recent', false],
+      ['done_older', true],
+      ['sleeping', true],
+      ['unknown', true],
+      ['unlinked', true],
+    ],
+  );
+  assert.equal(view.headline.find((h: { key: string }) => h.key === 'done')?.text, '完了 5');
+  assert.equal(view.headline.find((h: { key: string }) => h.key === 'unseen')?.text, '新着 4');
+  assert.equal(JSON.stringify(doc), before, '元の文書は変えない');
+  const moved = view.sections.find((s: { key: string }) => s.key === 'done_recent').rows[0];
+  assert.equal(moved.mark, 'done', '状態の印は上書きしない');
+
+  const back = docOf(items.map((it) => (it.id === 'asleep' ? { ...it, bell: read } : it)));
+  const later = buildApexesView(back, { now: NOW });
+  assert.deepEqual(keysIn(later, 'sleeping'), ['asleep', 'asleep-read'], '既読で本来の段へ（入力順）');
+  assert.deepEqual(keysIn(later, 'done_recent'), ['recent', 'unsure', 'older', 'recent-read']);
+  const columns = boardColumns(later.sections);
+  assert.deepEqual(
+    columns.map((c: { key: string; sections: { key: string }[] }) => [c.key, c.sections.map((s) => s.key)]),
+    boardColumns(view.sections).map((c: { key: string; sections: { key: string }[] }) => [
+      c.key,
+      c.sections.map((s) => s.key),
+    ]),
+    '列と段の配置は同じ',
+  );
+});

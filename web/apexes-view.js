@@ -3,6 +3,8 @@
 // 選んだ頂点（?apex=）の扱い（iss-00077 D-02）：選びの状態 { id, autoPick, checked } を reduceSelection で移し、
 // 右のペインの見出しと案内を buildPane で作る。枠の src は frameSrc の1か所。
 // 新着の点（iss-00120 D-04）：頂点の bell.unread が真（Orca の未読。前値を含む）のときだけ出し、閲覧では消さない。
+// 同じ条件で、各段の中で未読を先（sortAt の降順、時刻なし、それ以外。同順位は API の順）に並べ、
+// 以前の完了・眠っている・不明の未読は完了の開いた段に移す（displayGroup。元の段には重ねない）。
 // 見出しの数（D-09）は文書の counts ではなく、作った段の件数から出す。新着は全段の点の合計。
 
 import { memberAttention } from './apexes-attention-view.js';
@@ -188,6 +190,37 @@ function bellUnread(item) {
   return item?.bell?.unread === true;
 }
 
+/** 未読なら完了の開いた段へ移す畳む段（iss-00120 D-04）。 */
+const UNREAD_TO_RECENT = new Set(['done_older', 'sleeping', 'unknown']);
+
+/** 表示する段。畳む段の未読は done_recent、ほかは元の group（group と状態の印は変えない）。 */
+function displayGroup(item) {
+  return bellUnread(item) && UNREAD_TO_RECENT.has(item.group) ? 'done_recent' : item.group;
+}
+
+/** 未読の時刻（有限の非負数）。なければ null。 */
+function bellSortAt(item) {
+  const value = item?.bell?.sortAt;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/**
+ * 表示段の中の並び（安定ソートに渡す）。未読が先、双方が未読なら時刻のあるものが先で降順。
+ * 同じ時刻・双方に時刻なし・双方が未読でないときは 0（API の順のまま）。
+ */
+function compareUnread(a, b) {
+  const ua = bellUnread(a);
+  const ub = bellUnread(b);
+  if (ua !== ub) return ua ? -1 : 1;
+  if (!ua) return 0;
+  const ta = bellSortAt(a);
+  const tb = bellSortAt(b);
+  if (ta !== null && tb !== null) return tb - ta;
+  if (ta !== null) return -1;
+  if (tb !== null) return 1;
+  return 0;
+}
+
 function badgeLabels(badges) {
   return list(badges)
     .filter((badge) => Object.hasOwn(BADGE_LABELS, badge?.kind))
@@ -288,7 +321,8 @@ export function buildApexesView(doc, options) {
       key === 'unlinked'
         ? list(doc.unlinked).map(unlinkedRow)
         : items
-            .filter((item) => item.group === key)
+            .filter((item) => displayGroup(item) === key)
+            .sort(compareUnread)
             .map((item) => apexRow(item, options.now, options.selectedId ?? null));
     return { key, title: SECTION_LABELS[key], count: rows.length, collapsed: COLLAPSED.has(key), rows };
   });
