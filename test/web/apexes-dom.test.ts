@@ -2,13 +2,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { buildApexList } from '../../src/apex/build.ts';
+import { emptyExtras } from '../../src/apex/extras.ts';
 import { attentionFor, memberAttention } from '../../web/apexes-attention-view.js';
 import { buildApexCards, buildDraftText, paneFrameTarget } from '../../web/apexes-cards-view.js';
 import {
   attentionMarks,
   clearAgentFrame,
-  createSeenStore,
-  createSeenTracker,
   mayLeaveFrame,
   mountAgentFrame,
   renderApexCards,
@@ -22,7 +21,7 @@ import {
   renderSection,
   startApexPolling,
 } from '../../web/apexes-dom.js';
-import { boardColumns, buildApexesView, SEEN_DWELL_MS, SEEN_STORAGE_KEY } from '../../web/apexes-view.js';
+import { boardColumns, buildApexesView } from '../../web/apexes-view.js';
 import { createDraftSender } from '../../web/embed/draft-receiver.js';
 import { agent, fact, input, NOW, repo, worktree } from '../inbox/fixture.ts';
 
@@ -480,19 +479,22 @@ test('T-10: 入口は startApexPolling で読み、題名を view から付け�
   }
 });
 
-test('T-07：新着の行は題名の前に点（apex-unseen、aria-label 新着）を出し、見出しの強調は対応が必要が 1 以上のときだけ', () => {
+test('T-06：未読の行は題名の前に点（apex-unseen、aria-label・title 新着）を出し、見出しの強調は対応が必要が 1 以上のときだけ', () => {
   const doc = buildApexList({
     state: input({ agents: [agent('d', { state: fact('done') }), agent('w')] }).state,
     now: NOW,
     project: null,
+    extras: { ...emptyExtras(), bells: new Map([['d', { known: true, unread: true, sortAt: 1 }]]) },
   });
-  const view = buildApexesView(doc, { now: NOW, seen: {} });
+  const view = buildApexesView(doc, { now: NOW });
   const done = view.sections.find((s: { key: string }) => s.key === 'done_recent');
   const node = renderSection(fakeDocument, done) as FakeElement;
   const head = node.all().find((e) => e.className === 'apex-head') as FakeElement;
   const classes = head.children.map((c) => c.className);
   assert.ok(classes.indexOf('apex-unseen') >= 0 && classes.indexOf('apex-unseen') < classes.indexOf('apex-title'));
-  assert.equal(head.children.find((c) => c.className === 'apex-unseen')?.attrs['aria-label'], '新着');
+  const dot = head.children.find((c) => c.className === 'apex-unseen');
+  assert.equal(dot?.attrs['aria-label'], '新着');
+  assert.equal(dot?.title, '新着');
   const quiet = renderHeadline(fakeDocument, view.headline) as FakeElement;
   assert.equal(quiet.textContent, '対応が必要 0作業中 1完了 1新着 1');
   assert.deepEqual(
@@ -506,139 +508,16 @@ test('T-07：新着の行は題名の前に点（apex-unseen、aria-label 新着
   assert.equal(loud.children[0]?.className, 'count count--alert');
 });
 
-test('T-07：見た時刻の保存は決めた鍵と形で読み書きし、例外や壊れた値でも止まらない', () => {
-  const data = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => void data.set(key, value),
-  };
-  const store = createSeenStore(() => storage);
-  assert.deepEqual(store.load(), {});
-  assert.equal(store.save({ a: '2026-01-02T12:00:00.000Z' }), true);
-  assert.deepEqual(JSON.parse(data.get(SEEN_STORAGE_KEY) ?? ''), { v: 1, seen: { a: '2026-01-02T12:00:00.000Z' } });
-  assert.deepEqual(store.load(), { a: '2026-01-02T12:00:00.000Z' });
-  data.set(SEEN_STORAGE_KEY, '{broken');
-  assert.deepEqual(store.load(), {}, '壊れた値は空として読む');
-  data.set(SEEN_STORAGE_KEY, JSON.stringify({ v: 2, seen: { a: 'x' } }));
-  assert.deepEqual(store.load(), {}, '知らない版は空');
-  data.set(SEEN_STORAGE_KEY, JSON.stringify({ v: 1, seen: { a: 1, b: '2026-01-02T12:00:00.000Z' } }));
-  assert.deepEqual(store.load(), { b: '2026-01-02T12:00:00.000Z' }, '文字でない時刻は捨てる');
-  const throwing = createSeenStore(() => {
-    throw new Error('SecurityError');
-  });
-  assert.equal(throwing.load(), null, '使えなければ null（点を出さない）');
-  assert.equal(throwing.save({}), false);
-  const failing = createSeenStore(() => ({
-    getItem: () => {
-      throw new Error('denied');
-    },
-    setItem: () => {
-      throw new Error('quota');
-    },
-  }));
-  assert.equal(failing.load(), null);
-  assert.equal(failing.save({ a: 'x' }), false);
-});
-
-function trackerHarness() {
-  let now = 0;
-  let visible = true;
-  let next = 1;
-  const timers = new Map<number, { at: number; fn: () => void }>();
-  const seen: [string, string][] = [];
-  const tracker = createSeenTracker({
-    dwellMs: SEEN_DWELL_MS,
-    now: () => now,
-    isVisible: () => visible,
-    schedule: (fn: () => void, ms: number) => {
-      const id = next++;
-      timers.set(id, { at: now + ms, fn });
-      return id;
-    },
-    cancel: (id: number | null) => {
-      if (id !== null) timers.delete(id);
-    },
-    onSeen: (id: string, at: string) => seen.push([id, at]),
-  });
-  const advance = (ms: number) => {
-    now += ms;
-    for (const [id, t] of [...timers]) {
-      if (t.at <= now) {
-        timers.delete(id);
-        t.fn();
-      }
-    }
-  };
-  const setVisible = (value: boolean) => {
-    visible = value;
-    tracker.visibility();
-  };
-  return { tracker, seen, timers, advance, setVisible };
-}
-
-test('T-07：選んだ頂点を 10 秒続けて出すと見た時刻を書き、9 秒で別の頂点に替えると書かない', () => {
-  assert.equal(SEEN_DWELL_MS, 10_000);
-  const h = trackerHarness();
-  h.tracker.show('a');
-  h.advance(9_000);
-  h.tracker.show('b');
-  h.advance(9_000);
-  assert.deepEqual(h.seen, [], '9 秒では書かない');
-  h.advance(1_000);
-  assert.deepEqual(h.seen, [['b', new Date(19_000).toISOString()]]);
-  h.tracker.show('b');
-  h.advance(30_000);
-  assert.equal(h.seen.length, 1, '同じ頂点を出し続けても重ねて書かない');
-  h.tracker.show(null);
-  assert.equal(h.timers.size, 0);
-});
-
-test('T-07：出し続けている頂点の最後の活動が変わると、もう一度 10 秒数えて見た時刻を書き直す', () => {
-  const h = trackerHarness();
-  h.tracker.show('a', 't1');
-  h.advance(10_000);
-  assert.equal(h.seen.length, 1);
-  h.tracker.show('a', 't1');
-  h.advance(30_000);
-  assert.equal(h.seen.length, 1, '同じ活動なら書き直さない');
-  h.tracker.show('a', 't2');
-  h.advance(9_000);
-  assert.equal(h.seen.length, 1);
-  h.advance(1_000);
-  assert.deepEqual(h.seen[1], ['a', new Date(50_000).toISOString()]);
-  h.tracker.show('a', 't3');
-  h.advance(5_000);
-  h.tracker.show('b', 't3');
-  h.advance(5_000);
-  assert.equal(h.seen.length, 2, '数えている途中に替えると書かない');
-  assert.equal(h.timers.size, 1);
-});
-
-test('T-07：タブが隠れると数えるのをやめ、見えたら初めから数える', () => {
-  const h = trackerHarness();
-  h.tracker.show('a');
-  h.advance(5_000);
-  h.setVisible(false);
-  h.advance(30_000);
-  assert.deepEqual(h.seen, []);
-  h.setVisible(true);
-  h.advance(9_000);
-  assert.deepEqual(h.seen, []);
-  h.advance(1_000);
-  assert.equal(h.seen.length, 1);
-  const hidden = trackerHarness();
-  hidden.setVisible(false);
-  hidden.tracker.show('a');
-  hidden.advance(20_000);
-  assert.deepEqual(hidden.seen, [], '隠れている間に選んでも数えない');
-});
-
-test('T-07：入口は見た時刻を保存の口で読み書きし、選びを数える口に渡す', async () => {
-  const entry = await readFile(new URL('../../web/apexes.js', import.meta.url), 'utf8');
-  assert.match(entry, /createSeenStore\(\(\) => window\.localStorage\)/);
-  assert.match(entry, /pruneSeen\(/);
-  assert.match(entry, /seenTracker\.show\(selection\.id, pane\.remember\?\.lastActivityAt \?\? null\)/);
-  assert.match(entry, /seen: seenMap/);
+test('T-06：閲覧による既読の処理（旧鍵 orca-web.apexes.seen・10 秒の数え・見た時刻の掃除）を持たない', async () => {
+  const dom = await import('../../web/apexes-dom.js');
+  const view = await import('../../web/apexes-view.js');
+  for (const name of ['createSeenStore', 'createSeenTracker']) assert.equal(name in dom, false, name);
+  for (const name of ['isUnseen', 'pruneSeen', 'SEEN_STORAGE_KEY', 'SEEN_DWELL_MS', 'SEEN_KEEP_MS', 'SEEN_VERSION'])
+    assert.equal(name in view, false, name);
+  for (const path of ['apexes.js', 'apexes-dom.js', 'apexes-view.js']) {
+    const text = await readFile(new URL(`../../web/${path}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, /orca-web\.apexes\.seen|seenMap|seenTracker|seenStore|\bSEEN_/, path);
+  }
 });
 
 test('T-11: 札は理由の後に chip badge で描き、結べない束の行は /runs/<id> を新しいタブで開く', () => {

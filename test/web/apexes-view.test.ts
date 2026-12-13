@@ -13,10 +13,8 @@ import {
   frameSrc,
   initialExtrasOpen,
   initialSelection,
-  isUnseen,
   paneExtrasToggle,
   pickSelection,
-  pruneSeen,
   reduceSelection,
   SWITCH_CONFIRM_TEXT,
   selectionUrl,
@@ -242,59 +240,48 @@ const item = (patch: Record<string, any>): any => ({
   ...patch,
 });
 
-test('T-07：isUnseen は完了と以前の完了で、見たことがないか、見た時刻より最後の活動が新しいときだけ真', () => {
-  assert.equal(isUnseen(item({}), {}), true, '見たことがない');
-  assert.equal(isUnseen(item({ group: 'done_older' }), {}), true);
-  assert.equal(isUnseen(item({}), { x: ago(2 * HOUR) }), true, '見た後でまた動いた');
-  assert.equal(isUnseen(item({}), { x: ago(HOUR - 1) }), false, '見た後に動いていない');
-  assert.equal(isUnseen(item({ group: 'working', status: 'working' }), {}), false);
-  assert.equal(isUnseen(item({ group: 'needs_action', status: 'needs_action' }), {}), false);
-  assert.equal(isUnseen(item({ group: 'sleeping' }), {}), false, '眠っている段の done には点を出さない');
-  assert.equal(isUnseen(item({ lastActivityAt: null }), {}), false, '最後の活動がなければ出さない');
-  assert.equal(isUnseen(item({}), null), false, '保存が使えなければ点を出さない');
-});
-
-test('T-07：pruneSeen は 14 日より古い記録を落とし、絞っていない・stale でない・空でない文書のときだけ一覧にない id を落とす', () => {
-  const doc = documentOf([agent('keep'), agent('fresh')]);
-  const seen = { keep: ago(HOUR), fresh: ago(13 * DAY), old: ago(15 * DAY), gone: ago(HOUR), bad: 'x' };
-  assert.deepEqual(pruneSeen(seen, doc, NOW), { keep: ago(HOUR), fresh: ago(13 * DAY) });
-  const kept = { keep: ago(HOUR), gone: ago(HOUR), old: ago(15 * DAY) };
-  assert.deepEqual(pruneSeen(kept, { ...doc, project: 'repo-a' }, NOW), { keep: ago(HOUR), gone: ago(HOUR) });
-  assert.deepEqual(pruneSeen(kept, { ...doc, stale: true }, NOW), { keep: ago(HOUR), gone: ago(HOUR) });
-  assert.deepEqual(pruneSeen(kept, { ...doc, items: [] }, NOW), { keep: ago(HOUR), gone: ago(HOUR) });
-});
-
-test('T-07：行の点と見出しの「新着 n」は完了と以前の完了の点の数。保存が使えなければ点も数も出さない', () => {
-  const doc = fullDocument();
-  const view = buildApexesView(doc, { now: NOW, seen: {} });
-  // biome-ignore lint/suspicious/noExplicitAny: the rows are untyped JS objects
-  const rows = new Map<string, any>(
+/** 文書の頂点に bell を付けた写し（API の items は変えない）。 */
+// biome-ignore lint/suspicious/noExplicitAny: hand-made bells for the pure functions
+function withBells(doc: ApexListDocument, bells: Record<string, any>): ApexListDocument {
+  return { ...doc, items: doc.items.map((it) => (Object.hasOwn(bells, it.id) ? { ...it, bell: bells[it.id] } : it)) };
+}
+const UNREAD = { known: true, unread: true, sortAt: 100 };
+// biome-ignore lint/suspicious/noExplicitAny: the rows are untyped JS objects
+const rowsOf = (view: any) =>
+  new Map<string, { unseen: boolean }>(
     view.sections.flatMap((s: { rows: { key: string }[] }) => s.rows).map((r: { key: string }) => [r.key, r]),
   );
-  assert.equal(rows.get('recent').unseen, true);
-  assert.equal(rows.get('older').unseen, true);
-  assert.equal(rows.get('asleep').unseen, false);
-  assert.equal(rows.get('needs').unseen, false);
-  assert.deepEqual(
-    view.headline.map((h: { text: string }) => h.text),
-    ['対応が必要 1', '作業中 1', '完了 1', '新着 2'],
-  );
-  const seenRecent = buildApexesView(doc, { now: NOW, seen: { recent: new Date(NOW).toISOString() } });
-  assert.deepEqual(
-    seenRecent.headline.map((h: { text: string }) => h.text),
-    ['対応が必要 1', '作業中 1', '完了 1', '新着 1'],
-  );
-  const noStorage = buildApexesView(doc, { now: NOW, seen: null });
-  assert.equal(
-    noStorage.sections
-      .flatMap((s: { rows: { unseen: boolean }[] }) => s.rows)
-      .some((r: { unseen: boolean }) => r.unseen),
-    false,
-  );
-  assert.deepEqual(
-    noStorage.headline.map((h: { text: string }) => h.text),
-    ['対応が必要 1', '作業中 1', '完了 1'],
-  );
+
+test('T-06：点は bell.unread が真の頂点だけに出し、全段で数える。前値も点にし、不明・既読・旧応答・配下・結べないものは出さない', () => {
+  const doc = withBells(fullDocument(), {
+    needs: UNREAD,
+    busy: { known: false, unread: true, sortAt: 5 },
+    recent: { known: true, unread: false, sortAt: 900 },
+    older: { known: false, unread: null, sortAt: null },
+    asleep: { known: true, unread: true, sortAt: null },
+    unsure: UNREAD,
+  });
+  const view = buildApexesView(doc, { now: NOW });
+  const rows = rowsOf(view);
+  for (const id of ['needs', 'busy', 'asleep', 'unsure']) assert.equal(rows.get(id)?.unseen, true, id);
+  for (const id of ['recent', 'older', 'lost']) assert.equal(rows.get(id)?.unseen, false, id);
+  assert.equal(view.headline.find((h: { key: string }) => h.key === 'unseen')?.text, '新着 4', '新着は全段の点の合計');
+  const old = buildApexesView(fullDocument(), { now: NOW });
+  assert.ok(![...rowsOf(old).values()].some((r) => r.unseen), '旧応答（bell なし）は点を出さない');
+  assert.ok(!old.headline.some((h: { key: string }) => h.key === 'unseen'), '0 件なら新着を省く');
+});
+
+test('T-06：選択・時間の経過・見た時刻の写しでは点を消さない（閲覧による既読はない）', () => {
+  const doc = withBells(fullDocument(), { recent: UNREAD, older: UNREAD });
+  // 旧画面の見た時刻の写しを渡しても使わない。
+  const options = {
+    now: NOW + 30 * DAY,
+    selectedId: 'recent',
+    seen: { recent: new Date(NOW + 30 * DAY).toISOString(), older: new Date(NOW + 30 * DAY).toISOString() },
+  };
+  const later = buildApexesView(doc, options);
+  assert.equal(rowsOf(later).get('recent')?.unseen, true);
+  assert.equal(rowsOf(later).get('older')?.unseen, true);
 });
 
 test('T-10：見出しの数は段の件数。不明の段の作業中の頂点は作業中に数えない。対応が必要 0 は強調しない', () => {

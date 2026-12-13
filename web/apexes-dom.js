@@ -5,9 +5,8 @@
 // 外す前に、枠の中の送信の処理中の印を読んで確かめる（mayLeaveFrame、印は embed/unsettled.js）。
 // メンバーの枠（iss-00080 D-02）：compose が偽なら送る欄のない答えるだけの枠（&compose=off）。id か compose が違えば作り直す。
 // 対応のカード（D-01）・メンバーの帯・下書きの結果の帯もここで描く（renderApexCards、renderMemberBand、renderDraftNotice）。
-// 新着の点（D-06）：見た時刻の保存（createSeenStore、localStorage の読み書きはみな try/catch）と、
-// 選んだ頂点を続けて出した時間を数える口（createSeenTracker）。
-import { frameSrc, SEEN_STORAGE_KEY, SEEN_VERSION, SWITCH_CONFIRM_TEXT, UNSEEN_LABEL } from './apexes-view.js';
+// 新着の点（iss-00120 D-04）：行の unseen（頂点自身の Orca の未読）のときだけ題名の前に描く。閲覧では消さない。
+import { frameSrc, SWITCH_CONFIRM_TEXT, UNSEEN_LABEL } from './apexes-view.js';
 import { AGENT_ICONS, appIcon, stateIcon } from './embed/agent-marks.js';
 import { modelChip } from './embed/model-chip.js';
 import { createOpenControl } from './embed/open-control.js';
@@ -347,90 +346,6 @@ export function mayLeaveFrame(slot, confirm) {
   const frame = currentFrame(slot);
   if (!frame || !frameUnsettled(frame)) return true;
   return confirm(SWITCH_CONFIRM_TEXT) === true;
-}
-
-/**
- * 見た時刻の保存（localStorage の鍵 SEEN_STORAGE_KEY、形 { v: 1, seen: { [id]: ISO 時刻 } }）。
- * 読み書きは try/catch で包む。使えなければ load は null（点を出さない）、save は偽を返す。壊れた値は空として読む。
- * @param {() => { getItem: (key: string) => string | null, setItem: (key: string, value: string) => void }} getStorage
- */
-export function createSeenStore(getStorage) {
-  return {
-    load() {
-      let text;
-      try {
-        text = getStorage().getItem(SEEN_STORAGE_KEY);
-      } catch {
-        return null;
-      }
-      if (text === null || text === undefined) return {};
-      try {
-        const parsed = JSON.parse(text);
-        if (parsed?.v !== SEEN_VERSION || !parsed.seen || typeof parsed.seen !== 'object') return {};
-        const seen = {};
-        for (const [id, at] of Object.entries(parsed.seen)) if (typeof at === 'string') seen[id] = at;
-        return seen;
-      } catch {
-        return {};
-      }
-    },
-    save(seen) {
-      try {
-        getStorage().setItem(SEEN_STORAGE_KEY, JSON.stringify({ v: SEEN_VERSION, seen }));
-        return true;
-      } catch {
-        return false;
-      }
-    },
-  };
-}
-
-/**
- * 選んだ頂点を、別の頂点を選ばず、タブが見えたまま dwellMs 続けて出したら、onSeen(id, ISO 時刻) を1回呼ぶ。
- * show は描くたびに（同じ id でも）、その頂点の最後の活動（version）と一緒に呼ぶ。出し続けている間に version が
- * 変われば（また動いた）、もう一度 dwellMs 数えて書き直す。visibility は visibilitychange で呼ぶ。隠れたら数え直す。
- * @param {{ dwellMs: number, now: () => number, isVisible: () => boolean,
- *   schedule: (fn: () => void, ms: number) => any, cancel: (timer: any) => void,
- *   onSeen: (id: string, at: string) => void }} options
- */
-export function createSeenTracker({ dwellMs, now, isVisible, schedule, cancel, onSeen }) {
-  let current = null;
-  let version = null;
-  let timer = null;
-  let done = false;
-  const clear = () => {
-    if (timer !== null) cancel(timer);
-    timer = null;
-  };
-  const arm = () => {
-    clear();
-    if (current === null || done || !isVisible()) return;
-    const id = current;
-    timer = schedule(() => {
-      timer = null;
-      if (current !== id || done || !isVisible()) return;
-      done = true;
-      onSeen(id, new Date(now()).toISOString());
-    }, dwellMs);
-  };
-  return {
-    /**
-     * @param {string | null} id
-     * @param {string | null} [nextVersion]
-     */
-    show(id, nextVersion = null) {
-      if (id === current && nextVersion === version) return;
-      current = id;
-      version = nextVersion;
-      done = false;
-      arm();
-    },
-    visibility() {
-      if (isVisible()) {
-        if (timer === null) arm();
-      } else clear();
-    },
-  };
 }
 
 /**
