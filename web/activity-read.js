@@ -133,7 +133,7 @@ export function decideActivity({ reservation, evidence, visible, tried, stopped 
 
 /** 既読の口（同じオリジンだけ）。 */
 export const ACTIVITY_PATH = '/api/activity/read';
-/** 復元（?apex=）で、最初の読みの開始から枠を作るまで待つ上限。 */
+/** 復元（?apex=）で、最初の一覧の読みの開始から枠を作るまで待つ上限。 */
 export const RESTORE_TIMEOUT_MS = 15_000;
 
 /**
@@ -254,11 +254,11 @@ export function createActivityController({ current, read, send }) {
   }
 
   return {
-    /** 枠の要素が変わった（作り直し・外し）。古い予約を先に捨て、頂点の答えられる枠なら固定する。 */
-    frameChanged(frame) {
+    /** 枠の要素が変わった（作り直し・外し）。古い予約を先に捨て、頂点の答えられる枠なら固定する。reserve が偽なら固定しない。 */
+    frameChanged(frame, { reserve = true } = {}) {
       generation += 1;
       reservation = null;
-      if (!frame) return;
+      if (!frame || reserve !== true) return;
       const page = current();
       const id = frame.dataset?.agentId;
       if (page.frame !== frame || page.memberView || frame.dataset?.compose !== 'on' || id !== page.selectedId) return;
@@ -274,30 +274,62 @@ export function createActivityController({ current, read, send }) {
   };
 }
 
+/** 一覧で対象がちょうど1行あり、その判定（bell.known）が分かったか。前値・欠落・重複は分からないとする。 */
+function restoreKnown(doc, target) {
+  const items = Array.isArray(doc?.items) ? doc.items : null;
+  if (!items) return false;
+  const found = items.filter((item) => item?.id === target);
+  return found.length === 1 && found[0]?.bell?.known === true;
+}
+
 /**
- * 復元（?apex=）の保留。最初の読みが終わる（採用した成功か失敗）か、最初の読みの開始から上限が過ぎるまで枠を作らない。
- * 読みが始まらない間（隠れていてポーリングが始まらない）は時計を使わない。
+ * 復元（?apex=）の保留（D-01）。最初の一覧の読みの開始で期限（上限 15 秒）を1回だけ決め、
+ * 選びが対象のまま、今回の成功した一覧で対象が一意で判定の分かった最初の回に解く（その一覧で予約を固定するのは呼び手）。
+ * 期限に達したら（タイマーか、遅れたタイマーより先の一覧の採用で）時間切れとして解き、その枠は予約しない。
+ * 選びが外れた・利用者の操作・pagehide では保留とタイマーを捨て、後から枠を作り直さない。
+ * 読みが始まらない間（隠れてポーリングが始まらない）は時計を使わない。読みは増やさない。
+ * - observe(selectedId, doc)：採用した読みの後（reduceSelection の後の選びと、成功なら今回の文書、失敗なら null）。描く前に呼ぶ。
+ * - frameCreated()：保留の後に枠を作った。予約してよいか（時間切れの最初の枠だけ偽）。
+ * - onTimeout：タイマーで解いた（呼び手が描き直す）。
  */
-export function createRestoreHold({ active, schedule, cancel, onRelease, timeoutMs = RESTORE_TIMEOUT_MS }) {
-  let holding = active === true;
+export function createRestoreHold({ target, now, schedule, cancel, onTimeout, timeoutMs = RESTORE_TIMEOUT_MS }) {
+  /** holding・released・timedOut・done */
+  let phase = typeof target === 'string' && target !== '' ? 'holding' : 'done';
+  let deadline = null;
   let timer = null;
-  const release = () => {
-    if (!holding) return false;
-    holding = false;
+  const stopTimer = () => {
     if (timer !== null) cancel(timer);
     timer = null;
-    return true;
+  };
+  const leave = (next) => {
+    phase = next;
+    stopTimer();
   };
   return {
-    holding: () => holding,
+    holding: () => phase === 'holding',
     started() {
-      if (!holding || timer !== null) return;
+      if (phase !== 'holding' || deadline !== null) return;
+      deadline = now() + timeoutMs;
       timer = schedule(() => {
         timer = null;
-        if (release()) onRelease();
+        if (phase !== 'holding') return;
+        phase = 'timedOut';
+        onTimeout();
       }, timeoutMs);
     },
-    /** 最初の読みが終わった（呼び手がこの後に描く）。 */
-    settled: release,
+    observe(selectedId, doc) {
+      if (phase !== 'holding') return;
+      if (selectedId !== target) leave('done');
+      else if (deadline !== null && now() >= deadline) leave('timedOut');
+      else if (restoreKnown(doc, target)) leave('released');
+    },
+    discard() {
+      leave('done');
+    },
+    frameCreated() {
+      const reserve = phase !== 'timedOut';
+      if (phase !== 'holding') phase = 'done';
+      return reserve;
+    },
   };
 }

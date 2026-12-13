@@ -218,14 +218,14 @@ function harness(over: { doc?: unknown } = {}) {
       return reply();
     },
   });
-  function mount(id = AGENT, compose = 'on') {
+  function mount(id = AGENT, compose = 'on', reserve = true) {
     const childDoc: Record<string, unknown> = { visibilityState: 'visible' };
     const frame: { dataset: Record<string, string>; contentDocument: Record<string, unknown> | null } = {
       dataset: { agentId: id, compose },
       contentDocument: childDoc,
     };
     page.frame = frame;
-    controller.frameChanged(frame);
+    controller.frameChanged(frame, { reserve });
     return { frame, childDoc };
   }
   function draw(childDoc: Record<string, unknown>, start = 12_000, end = 12_100, over2: Record<string, unknown> = {}) {
@@ -498,29 +498,200 @@ test('T-08：再送しない送り（sendOnce）は 401 でも1回だけで、�
   );
 });
 
-test('T-07：復元は最初の読みが終わるまで（成功・失敗）か、最初の読みの開始から15秒まで枠を作らない', () => {
-  const timers: { fn: () => void; ms: number }[] = [];
-  const schedule = (fn: () => void, ms: number) => {
-    timers.push({ fn, ms });
-    return timers.length;
+/** 偽の時計とタイマーで復元の保留を作る。 */
+function restore(target: string | null = AGENT) {
+  let clock = 0;
+  const timers: { fn: () => void; at: number; cancelled: boolean }[] = [];
+  let timeouts = 0;
+  const hold = createRestoreHold({
+    target,
+    now: () => clock,
+    schedule: (fn: () => void, ms: number) => {
+      timers.push({ fn, at: clock + ms, cancelled: false });
+      return timers.length - 1;
+    },
+    cancel: (id: number) => {
+      const timer = timers[id];
+      if (timer) timer.cancelled = true;
+    },
+    onTimeout: () => timeouts++,
+  });
+  return {
+    hold,
+    timers,
+    timeouts: () => timeouts,
+    at: (ms: number) => {
+      clock = ms;
+    },
+    /** 期限の来たタイマーを走らせる（取り消したものは呼ばれない）。 */
+    fire: () => {
+      for (const timer of timers) if (!timer.cancelled && timer.at <= clock) timer.fn();
+    },
   };
-  let released = 0;
-  const hold = createRestoreHold({ active: true, schedule, cancel: () => {}, onRelease: () => released++ });
-  assert.equal(hold.holding(), true);
-  assert.equal(timers.length, 0, '読みが始まるまで時計を使わない（隠れて読まない間は開く前）');
-  hold.started();
-  hold.started();
-  assert.equal(timers.length, 1);
-  assert.equal(timers[0]?.ms, 15_000);
-  hold.settled();
-  assert.equal(hold.holding(), false);
-  timers[0]?.fn();
-  assert.equal(released, 0, '解いた後の時間切れは何もしない');
-  const late = createRestoreHold({ active: true, schedule, cancel: () => {}, onRelease: () => released++ });
-  late.started();
-  timers.at(-1)?.fn();
-  assert.equal(late.holding(), false);
-  assert.equal(released, 1);
-  const off = createRestoreHold({ active: false, schedule, cancel: () => {}, onRelease: () => released++ });
-  assert.equal(off.holding(), false);
+}
+const unknown = (sortAt = 10_000) => item({ bell: { known: false, unread: true, sortAt } });
+
+test('T-11 AC1：復元は最初の一覧の読みから、対象が一意で判定の分かった最初の一覧まで待ち、14999ms の既知未読で1回だけ開いて送る', async () => {
+  const r = restore();
+  assert.equal(r.hold.holding(), true);
+  assert.equal(r.timers.length, 0, '読みが始まるまで時計を使わない');
+  r.at(100);
+  r.hold.started();
+  r.hold.started();
+  assert.equal(r.timers.length, 1, '期限は最初の読みの開始で1回だけ決める');
+  assert.equal(r.timers[0]?.at, 15_100);
+  // 初回は不明（前値あり）。
+  r.at(500);
+  r.hold.observe(AGENT, list(unknown()));
+  assert.equal(r.hold.holding(), true, '不明では待つ');
+  // 別の頂点だけが既知。
+  r.at(5_000);
+  r.hold.observe(AGENT, list(unknown(), item({ id: 'other' })));
+  assert.equal(r.hold.holding(), true, '別の頂点の判定では解かない');
+  // 開始から 14999ms で対象が既知の未読。
+  r.at(15_099);
+  const doc = list(item({ bell: { known: true, unread: true, sortAt: 10_000 } }));
+  r.hold.observe(AGENT, doc);
+  assert.equal(r.hold.holding(), false);
+  assert.equal(r.timers[0]?.cancelled, true, '解いたらタイマーを捨てる');
+  const reserve = r.hold.frameCreated();
+  assert.equal(reserve, true, 'そこで初めて作る枠は予約してよい');
+  assert.equal(r.hold.frameCreated(), true, '後の枠は通常どおり');
+  // その一覧で固定し、描画と可視化の後に1回だけ。
+  const h = harness({ doc });
+  h.page.visible = false;
+  const { childDoc } = h.mount(AGENT, 'on', reserve);
+  h.draw(childDoc);
+  await flush();
+  assert.equal(h.sends.length, 0, '隠れている間は送らない');
+  h.page.visible = true;
+  h.controller.evaluate();
+  h.controller.evaluate();
+  await flush();
+  assert.deepEqual(
+    posted(h).map((s) => s.body),
+    [{ agentId: AGENT, worktreeId: 'w', sessionKey: KEY, observedSortAt: 10_000 }],
+  );
+  r.fire();
+  assert.equal(r.timeouts(), 0, '解いた後のタイマーは何もしない');
+});
+
+test('T-11 AC1：最初に分かった判定が既読・時刻不正ならすぐ開き、その枠は後の未読にも送らない', async () => {
+  for (const bell of [
+    { known: true, unread: false, sortAt: 10_000 },
+    { known: true, unread: true, sortAt: null },
+  ]) {
+    const r = restore();
+    r.hold.started();
+    r.hold.observe(AGENT, list(item({ bell })));
+    assert.equal(r.hold.holding(), false, '既読でも開き、未読になるのを待たない');
+    const h = harness({ doc: list(item({ bell })) });
+    const { childDoc } = h.mount(AGENT, 'on', r.hold.frameCreated());
+    h.page.doc = list(item());
+    h.draw(childDoc);
+    h.controller.evaluate();
+    await flush();
+    assert.equal(h.sends.length, 0, '後の一覧から補充しない');
+  }
+});
+
+test('T-12 AC1：初回の失敗・欠落・重複・古い応答は待ち、回復した最初の既知の一覧で解く。読みを増やさない', () => {
+  const r = restore();
+  r.hold.started();
+  r.hold.observe(AGENT, null);
+  r.hold.observe(AGENT, list());
+  r.hold.observe(AGENT, list(item(), item()));
+  r.hold.observe(AGENT, list(unknown()));
+  assert.equal(r.hold.holding(), true);
+  assert.equal(r.timers.length, 1);
+  r.hold.observe(AGENT, list(item()));
+  assert.equal(r.hold.holding(), false);
+  assert.equal(r.hold.frameCreated(), true);
+});
+
+test('T-12 AC1・4：15000ms ちょうど・超過・タイマーの遅れでは時間切れを優先し、枠を1回だけ開いて予約しない', async () => {
+  // 一覧の採用が期限ちょうど。
+  const exact = restore();
+  exact.hold.started();
+  exact.at(15_000);
+  exact.hold.observe(AGENT, list(item()));
+  assert.equal(exact.hold.holding(), false);
+  assert.equal(exact.timeouts(), 0, '一覧の採用で解くとき、描くのは呼び手');
+  assert.equal(exact.hold.frameCreated(), false, '時間切れの枠は予約しない');
+  assert.equal(exact.hold.frameCreated(), true, '後の枠は通常どおり');
+  // タイマーが先に来る。
+  const timer = restore();
+  timer.hold.started();
+  timer.hold.observe(AGENT, list(unknown()));
+  timer.at(15_000);
+  timer.fire();
+  assert.equal(timer.timeouts(), 1);
+  assert.equal(timer.hold.holding(), false);
+  timer.hold.observe(AGENT, list(item()));
+  timer.fire();
+  assert.equal(timer.timeouts(), 1, '時間切れは1回だけ');
+  const reserve = timer.hold.frameCreated();
+  assert.equal(reserve, false);
+  const h = harness();
+  const { childDoc } = h.mount(AGENT, 'on', reserve);
+  h.draw(childDoc);
+  await flush();
+  assert.equal(h.sends.length, 0, '時間切れの枠は既知の未読でも送らない');
+  // タイマーが遅れ、先に期限を過ぎた一覧が来る。
+  const late = restore();
+  late.hold.started();
+  late.at(15_800);
+  late.hold.observe(AGENT, list(item()));
+  assert.equal(late.hold.holding(), false);
+  late.fire();
+  assert.equal(late.timeouts(), 0, '解いた後の遅いタイマーで作り直さない');
+  assert.equal(late.hold.frameCreated(), false);
+  // 再取得や可視性で期限を延ばさない。
+  const again = restore();
+  again.at(10);
+  again.hold.started();
+  again.at(9_000);
+  again.hold.started();
+  again.at(15_010);
+  again.hold.observe(AGENT, list(unknown()));
+  assert.equal(again.hold.holding(), false);
+  assert.equal(again.hold.frameCreated(), false);
+});
+
+test('T-12 AC1・2：選びの解除・別の頂点・メンバーへの切替・pagehide・最初の使える一覧にない対象では保留とタイマーを捨て、後から予約しない', () => {
+  // reduceSelection で選びが外れた（最初の使える一覧に対象がない）。
+  const gone = restore();
+  gone.hold.started();
+  gone.hold.observe(null, list(item({ id: 'other' })));
+  assert.equal(gone.hold.holding(), false);
+  assert.equal(gone.timers[0]?.cancelled, true);
+  gone.at(20_000);
+  gone.fire();
+  assert.equal(gone.timeouts(), 0);
+  // 利用者の操作（選び直し・メンバー・下書き・pagehide）。
+  const user = restore();
+  user.hold.started();
+  user.hold.discard();
+  assert.equal(user.hold.holding(), false);
+  assert.equal(user.timers[0]?.cancelled, true);
+  user.hold.observe(AGENT, list(item()));
+  user.at(20_000);
+  user.fire();
+  assert.equal(user.timeouts(), 0, '遅着で枠を作り直さない');
+  assert.equal(
+    user.hold.frameCreated(),
+    true,
+    '利用者の操作の枠は通常の手順（判定が不明なら reserveActivity が固定しない）',
+  );
+  // 保留の前の捨て。
+  const early = restore();
+  early.hold.discard();
+  early.hold.started();
+  assert.equal(early.timers.length, 0);
+  // 復元でない。
+  const off = restore(null);
+  assert.equal(off.hold.holding(), false);
+  off.hold.started();
+  assert.equal(off.timers.length, 0);
+  assert.equal(off.hold.frameCreated(), true);
 });

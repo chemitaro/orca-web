@@ -245,20 +245,41 @@ test('iss-00122 T-07・T-09：入口は枠の作り直しで既読の予約を�
     note,
     /frame\?\.addEventListener\(ACTIVITY_EVENT, \(\) => \{\s*if \(frame === mountedFrame\) activity\.evaluate\(\);/,
   );
-  assert.match(note, /activity\.frameChanged\(frame\);/);
+  // 時間切れで解いた最初の枠だけは予約しない（frameCreated が偽）。
+  assert.match(note, /activity\.frameChanged\(frame, \{ reserve: frame \? restoreHold\.frameCreated\(\) : true \}\);/);
   assert.match(entry, /addEventListener\('visibilitychange', \(\) => activity\.evaluate\(\)\)/);
-  assert.match(entry, /addEventListener\('pagehide', \(\) => activity\.cancel\(\)\)/);
+  const pagehide = /addEventListener\('pagehide', \(\) => \{([\s\S]*?)\}\);/.exec(entry)?.[1] ?? '';
+  assert.match(pagehide, /activity\.cancel\(\);/);
+  assert.match(pagehide, /restoreHold\.discard\(\);/);
   // 一覧の更新の後に確かめる（予約を補充しない）。
   const load = /async function load\(isCurrent\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
   assert.match(load, /restoreHold\.started\(\);/);
-  assert.match(load, /restoreHold\.settled\(\);/);
+  assert.doesNotMatch(load, /restoreHold\.settled/);
+  // 採用した読みだけを、reduceSelection の後の選びと今回の成功した文書（失敗なら null）で、描く前に見せる。
+  const observe = load.indexOf('restoreHold.observe(next.id, fresh);');
+  assert.ok(observe > load.indexOf('reduceSelection(') && observe < load.indexOf('applySelection(next)'));
+  assert.match(load, /if \(!isCurrent\(\)\) return;\s*lastDoc = doc;\s*fresh = doc;/);
   assert.match(load, /activity\.evaluate\(\);\s*$/);
   // 復元の保留の間は枠を作らない。
   const pane = /function renderPane\(\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
   const held = pane.indexOf('restoreHold.holding()');
   const mount = pane.indexOf('noteFrame(mountAgentFrame(');
   assert.ok(held >= 0 && held < mount, '保留の確かめは枠を作る前');
-  assert.match(entry, /createRestoreHold\(\{\s*active: selection\.id !== null,/);
+  assert.match(entry, /createRestoreHold\(\{\s*target: selection\.id,\s*now: \(\) => Date\.now\(\),/);
+  assert.match(entry, /onTimeout: \(\) => render\(\),/);
+  // 利用者の操作（選び直し・一覧へ戻る・通知・メンバーへの切替と戻り・下書き）はすぐ通常の手順で開く。
   const change = /function changeSelection\(event\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
-  assert.match(change, /restoreHold\.settled\(\);/, '利用者が選べば保留を解く');
+  assert.ok(change.indexOf('restoreHold.discard();') > change.indexOf('mayLeaveFrame('), '取り消したら保留を保つ');
+  assert.ok(
+    change.indexOf('event.id === selection.id) return;') < change.indexOf('restoreHold.discard();'),
+    '同じ行の再クリックは何もしない',
+  );
+  const frame = /function changeFrame\(next\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
+  assert.ok(frame.indexOf('restoreHold.discard();') > frame.indexOf('mayLeaveFrame('));
+  const tell = /cardAction === 'tell'([\s\S]*?)renderPane\(\);/.exec(entry)?.[1] ?? '';
+  assert.ok(
+    tell.indexOf('restoreHold.discard();') > tell.indexOf('changeFrame(null)'),
+    '下書きは保留を解いて枠を用意してから',
+  );
+  assert.ok(tell.indexOf('restoreHold.discard();') < tell.indexOf('draftSender.send('));
 });
