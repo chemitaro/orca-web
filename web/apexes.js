@@ -9,7 +9,7 @@
 // 詳細の切り替え（iss-00104）：チームの帯と対応のカードは見出しの「詳細」で出し入れする。狭い窓・低い窓では畳んで始める。
 // 枠は head=compact で作り、枠の中の題名と Open の行を隠す（見出しと重なるため）。
 // 行の「Orca で開く」（iss-00102）：開く先のある頂点の行ごとに共有の部品を置き、見出しと同じ1つの送る口で /api/open を呼ぶ。
-// 新着の点：選んだ頂点を 10 秒続けて出したら、見た時刻を localStorage に覚える（id と時刻だけ。使えなければ点を出さない）。
+// 新着の点（iss-00120）：頂点自身の Orca の未読（/api/apexes の bell）だけで決める。閲覧や選択では既読にしない。
 // 対応が必要の知らせ（iss-00081）：favicon を印付きに替え、通知を許可したタブでは、隠れている間も 30 秒ごとに読み、
 // 対応が必要に入った頂点を1回だけデスクトップに通知する（判断は apexes-notify.js、出す口は apexes-dom.js）。
 // チームの帯（iss-00079）：見出しの下、会話の上に、選んだ頂点の team の畳める帯を出す（組み立ては apexes-team-view.js、
@@ -22,8 +22,6 @@ import { buildApexCards, buildDraftText, draftNotice, paneFrameTarget } from './
 import {
   clearAgentFrame,
   createApexNotifier,
-  createSeenStore,
-  createSeenTracker,
   mayLeaveFrame,
   mountAgentFrame,
   renderApexCards,
@@ -50,9 +48,7 @@ import {
   initialExtrasOpen,
   initialSelection,
   paneExtrasToggle,
-  pruneSeen,
   reduceSelection,
-  SEEN_DWELL_MS,
   selectionUrl,
 } from './apexes-view.js';
 import { createDraftSender } from './embed/draft-receiver.js';
@@ -123,37 +119,6 @@ function noteFrame(frame) {
   draftSender.frameCreated(frame);
 }
 
-// 見た時刻。読めなければ null で、点を出さない（一覧と会話はそのまま動く）。
-const seenStore = createSeenStore(() => window.localStorage);
-let seenMap = seenStore.load();
-const seenTracker = createSeenTracker({
-  dwellMs: SEEN_DWELL_MS,
-  now: () => Date.now(),
-  isVisible: () => document.visibilityState === 'visible',
-  schedule: (fn, ms) => setTimeout(fn, ms),
-  cancel: (timer) => clearTimeout(timer),
-  onSeen: (id, at) => {
-    const latest = seenStore.load();
-    if (latest === null) return;
-    seenMap = { ...latest, [id]: at };
-    seenStore.save(seenMap);
-    render();
-  },
-});
-document.addEventListener('visibilitychange', () => seenTracker.visibility());
-
-/** 文書を受けるたびに、古い記録と一覧にない id を捨てる（決めた条件のときだけ）。 */
-function pruneStoredSeen(doc) {
-  const latest = seenStore.load();
-  seenMap = latest;
-  if (latest === null) return;
-  const pruned = pruneSeen(latest, doc, Date.now());
-  if (Object.keys(pruned).length !== Object.keys(latest).length) {
-    seenMap = pruned;
-    seenStore.save(pruned);
-  }
-}
-
 // 「Orca で開く」の共有の部品。描き直しても同じ要素を見出しへ移す（要求の途中の表示を保つ）。
 const writer = createWriter();
 /** 開く口に送る1か所（見出しと行の両方が使う）。target は {worktree, agent}。 */
@@ -179,7 +144,6 @@ function syncOpen() {
 function renderPane() {
   const pane = buildPane(lastDoc, selection, { now: Date.now(), remembered });
   remembered = pane.remember;
-  seenTracker.show(selection.id, pane.remember?.lastActivityAt ?? null);
   document.body.classList.toggle('apexes--selected', pane.selected);
   if (!pane.selected) {
     openTarget = null;
@@ -228,7 +192,7 @@ function render() {
     setFavicon(apexesFavicon(0));
     return;
   }
-  const view = buildApexesView(lastDoc, { now: Date.now(), error: lastError, selectedId: selection.id, seen: seenMap });
+  const view = buildApexesView(lastDoc, { now: Date.now(), error: lastError, selectedId: selection.id });
   document.title = view.title;
   setFavicon(view.favicon);
   els.counts.replaceChildren(renderHeadline(document, view.headline));
@@ -351,7 +315,6 @@ async function load(isCurrent) {
     if (!isCurrent()) return;
     lastDoc = doc;
     lastError = null;
-    pruneStoredSeen(doc);
     notifier.deliver(notifyTracker.observe(doc), (key) => notifyTracker.markShown(key));
   } catch (error) {
     if (!isCurrent()) return;

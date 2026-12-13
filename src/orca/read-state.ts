@@ -78,6 +78,16 @@ export interface OrcaPsAgent {
   workingMode: string | null;
   stateStartedAt: number | null;
   taskTitle: string | null;
+  /** `agents[].activity` の判定（Orca の Activity のエージェントごとの未読）。頂点の一覧のベルだけが使い、状態の文書には出さない。 */
+  activity: OrcaPsActivity | null;
+}
+
+/** Orca の `agents[].activity` から拾う3項目だけ。title などは拾わない。 */
+export interface OrcaPsActivity {
+  listed: boolean;
+  unread: boolean;
+  /** 有限の非負数（Unix ミリ秒、0 を含む）。欠落・不正なら null。 */
+  sortAt: number | null;
 }
 
 export interface OrcaPsWorktree {
@@ -327,8 +337,16 @@ function pickPsWorktree(r: Rec): OrcaPsWorktree | null {
       workingMode: str(a.workingMode),
       stateStartedAt: num(a.stateStartedAt),
       taskTitle: str(a.taskTitle),
+      activity: pickPsActivity(a.activity),
     })),
   };
+}
+
+function pickPsActivity(v: unknown): OrcaPsActivity | null {
+  const r = rec(v);
+  if (!r || typeof r.listed !== 'boolean' || typeof r.unread !== 'boolean') return null;
+  const at = num(r.sortAt);
+  return { listed: r.listed, unread: r.unread, sortAt: at !== null && at >= 0 ? at : null };
 }
 
 function pickTerminal(r: Rec): OrcaTerminal | null {

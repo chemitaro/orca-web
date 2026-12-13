@@ -4,6 +4,7 @@ import { type Bundle, isLiveDispatch, type LinkedMember, linkApexes, type Placem
 import { emptyExtras, type OrchestrationExtras } from './extras.ts';
 import type {
   ApexBadge,
+  ApexBell,
   ApexGroup,
   ApexItem,
   ApexListDocument,
@@ -503,6 +504,14 @@ function orderMembers(apexId: string, members: readonly ApexMember[]): ApexMembe
   return result;
 }
 
+/** 頂点自身のベルの写し。照合の結果がなければ不明（iss-00120 D-03）。 */
+function bellOf(extras: OrchestrationExtras, id: string): ApexBell {
+  const bell = extras.bells?.get(id);
+  return bell
+    ? { known: bell.known, unread: bell.unread, sortAt: bell.sortAt }
+    : { known: false, unread: null, sortAt: null };
+}
+
 function compareItems(a: ApexItem, b: ApexItem): number {
   const group = GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group);
   if (group !== 0) return group;
@@ -664,6 +673,7 @@ export function buildApexList(input: BuildApexListInput): ApexListDocument {
       }),
       waitingMembers: waitingMembersOf(members, new Map(memberAgents.map((member) => [member.id, member])), now),
       questions: questionsOf(links.dispatches.get(agent.id) ?? [], extras, tasks),
+      bell: bellOf(extras, agent.id),
     });
   }
   items.sort(compareItems);

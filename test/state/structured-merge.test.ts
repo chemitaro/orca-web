@@ -68,6 +68,7 @@ function psAgent(paneKey: string, patch: Partial<OrcaPsAgent> = {}): OrcaPsAgent
     workingMode: 'monitoring',
     stateStartedAt: T(20),
     taskTitle: 'ps の題名',
+    activity: null,
     ...patch,
   };
 }

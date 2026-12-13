@@ -287,3 +287,56 @@ test('iss-00114 R-02: /api/apexes の items・members・unlinked・team の節�
     assert.equal(lost && 'model' in lost ? lost.model.effort : null, 'ultra');
   });
 });
+
+test('iss-00120 T-05: /api/apexes の頂点に bell を返し、project で絞っても保ち、extras のない読みは不明。/api/state は変えない', async () => {
+  const doc = state();
+  const bells = new Map([
+    ['a', { known: true, unread: true, sortAt: 200 }],
+    ['b', { known: false, unread: false, sortAt: 100 }],
+    ['lost', { known: true, unread: true, sortAt: 300 }],
+  ]);
+  const calls: string[] = [];
+  await withApp(
+    {
+      runs: {
+        noteViewer() {
+          calls.push('noteViewer');
+        },
+        async snapshot() {
+          calls.push('snapshot');
+          return doc;
+        },
+        async snapshotWithExtras() {
+          calls.push('snapshotWithExtras');
+          return { state: doc, extras: { ...orchestration({}).extras, bells }, generation: 1 };
+        },
+      },
+      poller: { noteViewer() {}, snapshot: async () => doc },
+    },
+    async (send) => {
+      const all = (await send()).json<ApexListDocument>();
+      assert.deepEqual(
+        all.items.map((item) => [item.id, item.bell]),
+        [
+          ['a', { known: true, unread: true, sortAt: 200 }],
+          ['b', { known: false, unread: false, sortAt: 100 }],
+        ],
+      );
+      assert.ok(!JSON.stringify(all.unlinked).includes('bell'));
+      const narrowed = (await send('/api/apexes?project=repo-b')).json<ApexListDocument>();
+      assert.deepEqual(
+        narrowed.items.map((item) => [item.id, item.bell]),
+        [['b', { known: false, unread: false, sortAt: 100 }]],
+      );
+      assert.deepEqual(calls, ['noteViewer', 'snapshotWithExtras', 'noteViewer', 'snapshotWithExtras']);
+      const stateText = (await send('/api/state')).text;
+      for (const key of ['bell', 'sortAt', 'listed', 'unread']) assert.ok(!stateText.includes(key), key);
+      assert.deepEqual(JSON.parse(stateText), JSON.parse(JSON.stringify(doc)));
+      for (const key of ['paneKey', 'sessionId', 'listed']) assert.ok(!JSON.stringify(all).includes(`"${key}"`), key);
+    },
+  );
+  await withApp({ runs: { noteViewer() {}, snapshot: async () => doc } }, async (send) => {
+    const plain = (await send()).json<ApexListDocument>();
+    for (const item of plain.items) assert.deepEqual(item.bell, { known: false, unread: null, sortAt: null });
+  });
+});

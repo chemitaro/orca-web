@@ -71,6 +71,7 @@ test('read-state は取得元ごとの記録を返し、本文や transcript の
     workingMode: null,
     stateStartedAt: ms(20),
     taskTitle: 'text-3',
+    activity: null,
   });
   assert.deepEqual(ps.data[0]?.linkedPR, {
     number: 12,
@@ -409,4 +410,68 @@ test('run の consumer_generation、task の created_by_pane_key・created_by_ru
       [null, [], null],
     ],
   );
+});
+
+test('worktree ps の agents[].activity から listed・unread・sortAt だけを拾い、形が違えば null にする（T-01）', async () => {
+  const agent = (paneKey: string, activity?: unknown) =>
+    activity === undefined ? { paneKey, state: 'idle' } : { paneKey, state: 'idle', activity };
+  const { reader: r, runner } = reader({
+    version: 1,
+    kind: 'cli',
+    entries: [
+      okEntry(['worktree', 'ps', '--limit', '10000'], {
+        worktrees: [
+          {
+            worktreeId: WT1,
+            agents: [
+              agent('a1', { listed: true, unread: true, sortAt: 200, title: 'text-1', token: 'x' }),
+              agent('a2', { listed: false, unread: true, sortAt: 0 }),
+              agent('a3', { listed: true, unread: false }),
+              agent('a4', { listed: true, unread: false, sortAt: -1 }),
+              agent('a5', { listed: true, unread: true, sortAt: '200' }),
+              agent('a6', { listed: true, unread: true, sortAt: Number.POSITIVE_INFINITY }),
+              agent('a7', 'unread'),
+              agent('a8', [true, true]),
+              agent('a9', { unread: true, sortAt: 5 }),
+              agent('a10', { listed: true, unread: 'false', sortAt: 5 }),
+              agent('a11', null),
+              agent('a12'),
+            ],
+          },
+        ],
+        totalCount: 1,
+        truncated: false,
+      }),
+    ],
+  });
+  const ps = await r.worktreePs();
+  assert.ok(ps.ok);
+  const agents = ps.data[0]?.agents ?? [];
+  assert.deepEqual(
+    agents.map((a) => a.activity),
+    [
+      { listed: true, unread: true, sortAt: 200 },
+      { listed: false, unread: true, sortAt: 0 },
+      { listed: true, unread: false, sortAt: null },
+      { listed: true, unread: false, sortAt: null },
+      { listed: true, unread: true, sortAt: null },
+      { listed: true, unread: true, sortAt: null },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ],
+  );
+  assert.ok(!JSON.stringify(ps.data).includes('text-1'));
+  assert.equal(agents[0]?.taskTitle, null);
+  assert.deepEqual(runner.calls, [['worktree', 'ps', '--limit', '10000', '--json']]);
+});
+
+test('旧い録画（activity のない ps）は activity を null にして読める', async () => {
+  const { reader: r } = reader();
+  const ps = await r.worktreePs();
+  assert.ok(ps.ok);
+  for (const wt of ps.data) for (const a of wt.agents) assert.equal(a.activity, null);
 });

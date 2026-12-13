@@ -2,7 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CapabilityReport } from '../../src/orca/capabilities.ts';
 import type { ChatOptionsReader, ChatOptionsResult } from '../../src/orca/read-chat-options.ts';
-import type { OrcaTab, OrcaTask, StateReader } from '../../src/orca/read-state.ts';
+import type {
+  OrcaPsActivity,
+  OrcaPsAgent,
+  OrcaPsWorktree,
+  OrcaTab,
+  OrcaTabSnapshot,
+  OrcaTask,
+  SourceRead,
+  StateReader,
+} from '../../src/orca/read-state.ts';
+import { structuredPaneKey } from '../../src/state/normalize.ts';
 import { StatePoller } from '../../src/state/poller.ts';
 import { expectedState } from './expected.ts';
 import { ms, PRIVATE_PATHS, PRIVATE_TEXTS, WT1 } from './fixture.ts';
@@ -595,4 +605,233 @@ test('読む口がなければ chatOptions は読まずに unavailable の誤り
     message: 'chat options reader not configured',
   });
   assert.equal(doc.stale, false);
+});
+
+// --- 頂点のベルの判定の記憶（iss-00120 T-03・T-04） ---
+
+type Activity = OrcaPsActivity | null;
+const psA = (paneKey: string, activity: Activity, parentPaneKey: string | null = null): OrcaPsAgent => ({
+  paneKey,
+  parentPaneKey,
+  agentType: 'claude',
+  state: 'idle',
+  workingMode: null,
+  stateStartedAt: null,
+  taskTitle: null,
+  activity,
+});
+const psW = (worktreeId: string, agents: OrcaPsAgent[]): OrcaPsWorktree => ({
+  worktreeId,
+  repoId: null,
+  path: null,
+  branch: null,
+  displayName: null,
+  status: null,
+  isArchived: null,
+  isMainWorktree: null,
+  parentWorktreeId: null,
+  childWorktreeIds: null,
+  lastActivityAt: null,
+  lastOutputAt: null,
+  linkedPR: null,
+  agents,
+});
+const unread = (sortAt: number | null = null): Activity => ({ listed: true, unread: true, sortAt });
+const seen = (sortAt: number | null = null): Activity => ({ listed: true, unread: false, sortAt });
+const termTab = (parentTabId: string | null, leafId: string | null): OrcaTab => ({
+  ...chatTab(0),
+  type: 'terminal',
+  id: `${parentTabId ?? 'x'}-tab`,
+  parentTabId,
+  leafId,
+  sessionId: null,
+  agent: null,
+  launchAgent: 'claude',
+  status: 'ready',
+});
+const sessionTab = (id: string, sessionId: string): OrcaTab => ({ ...chatTab(0), id, sessionId });
+
+class BellWorld {
+  ps: SourceRead<OrcaPsWorktree[]> = { ok: true, data: [], truncated: false };
+  /** ps の読みにかかる秒数（読みの間に時計を進める）。 */
+  psDelaySeconds = 0;
+  tabs: SourceRead<OrcaTabSnapshot[]> = { ok: true, data: [], truncated: false };
+  setPs(rows: OrcaPsWorktree[], truncated = false): void {
+    this.ps = { ok: true, data: rows, truncated };
+  }
+  setTabs(snapshots: OrcaTabSnapshot[], truncated = false): void {
+    this.tabs = { ok: true, data: snapshots, truncated };
+  }
+}
+
+function bellSetup() {
+  const world = new BellWorld();
+  const empty = async () => ({ ok: true as const, data: [], truncated: false });
+  const clock = new Clock();
+  const reader: StateReader = {
+    repos: empty,
+    worktrees: empty,
+    worktreePs: async () => {
+      clock.advance(world.psDelaySeconds);
+      return world.ps;
+    },
+    terminals: empty,
+    tabs: async () => world.tabs,
+    runs: empty,
+    tasks: empty,
+    workers: empty,
+    workerLaunch: async () => ({ ok: false, error: { kind: 'orca-error', message: 'none' } }),
+  };
+  const p = new StatePoller({ reader, capabilities: async () => report(), now: clock.now });
+  const next = async () => {
+    clock.advance(31);
+    await p.tick();
+  };
+  const bells = async () => (await p.snapshotWithExtras()).extras.bells;
+  const bell = async (id: string) => (await bells())?.get(id);
+  return { world, clock, p, next, bells, bell };
+}
+
+const NONE = { known: false, unread: null, sortAt: null };
+
+test('ベルは初回欠測→未読→欠落→失敗→古い読み→時刻なし未読→既読→欠測で、現在値と前値を組で持つ（T-03）', async () => {
+  const { world, clock, next, bell } = bellSetup();
+  const set = (a: Activity) => world.setPs([psW('wt-a', [psA('p:1', a)])]);
+  set(null);
+  assert.deepEqual(await bell('p:1'), NONE, '初回欠測は点も優先もなし');
+  set(unread(200));
+  await next();
+  assert.deepEqual(await bell('p:1'), { known: true, unread: true, sortAt: 200 });
+  set(null);
+  await next();
+  assert.deepEqual(await bell('p:1'), { known: false, unread: true, sortAt: 200 }, 'activity の欠落は前値');
+  world.ps = { ok: false, error: { kind: 'timeout', message: 'slow' } };
+  await next();
+  assert.deepEqual(await bell('p:1'), { known: false, unread: true, sortAt: 200 }, '失敗は前値');
+  set(unread(250));
+  await next();
+  assert.deepEqual(await bell('p:1'), { known: true, unread: true, sortAt: 250 });
+  clock.advance(200);
+  assert.deepEqual(await bell('p:1'), { known: false, unread: true, sortAt: 250 }, '経過で古い読みは前値');
+  set(unread(null));
+  await next();
+  assert.deepEqual(await bell('p:1'), { known: true, unread: true, sortAt: null }, '時刻のない未読は古い時刻を捨てる');
+  set(seen(500));
+  await next();
+  assert.deepEqual(await bell('p:1'), { known: true, unread: false, sortAt: 500 });
+  set(null);
+  await next();
+  assert.deepEqual(await bell('p:1'), { known: false, unread: false, sortAt: 500 });
+});
+
+test('ベルは別の取得元だけが古くても現在値を返し、照会の間に一度だけ読めた判定も覚える（T-03）', async () => {
+  const { world, next, bell, p } = bellSetup();
+  world.setPs([psW('wt-a', [psA('p:1', unread(100))])]);
+  await bell('p:1');
+  world.tabs = { ok: false, error: { kind: 'timeout', message: 'slow' } };
+  await next();
+  await next();
+  await next();
+  const doc = await p.snapshotWithExtras();
+  assert.equal(doc.state.sources.tabs.stale, true);
+  assert.deepEqual(doc.extras.bells?.get('p:1'), { known: true, unread: true, sortAt: 100 });
+  world.setPs([psW('wt-a', [psA('p:1', unread(700))])]);
+  await next();
+  world.setPs([psW('wt-a', [psA('p:1', null)])]);
+  await next();
+  assert.deepEqual(await bell('p:1'), { known: false, unread: true, sortAt: 700 });
+});
+
+test('ベルは端末・構造化 Chat・タブのないエージェントを worktree と paneKey で照合し、別の行に流用しない（T-04）', async () => {
+  const { world, next, bell, bells } = bellSetup();
+  const chatKey = structuredPaneKey('s1');
+  world.setTabs([
+    { worktreeId: 'wt-a', tabs: [termTab('t', '1'), termTab(null, null), sessionTab('c1', 's1')] },
+    { worktreeId: 'wt-b', tabs: [] },
+  ]);
+  world.setPs([
+    psW('wt-a', [psA('t:1', unread(10)), psA(chatKey, unread(20)), psA('u:1', seen(5)), psA('u:2', unread(1), 'u:1')]),
+    psW('wt-b', [psA('u:3', unread(30)), psA('d:1', unread(40)), psA('d:1', unread(41))]),
+  ]);
+  const all = await bells();
+  assert.deepEqual(all?.get('t:1'), { known: true, unread: true, sortAt: 10 });
+  assert.deepEqual(all?.get('chat:c1'), { known: true, unread: true, sortAt: 20 });
+  assert.deepEqual(all?.get('u:1'), { known: true, unread: false, sortAt: 5 }, '配下の未読は親に伝わらない');
+  assert.deepEqual(all?.get('u:2'), { known: true, unread: true, sortAt: 1 });
+  assert.deepEqual(all?.get('u:3'), { known: true, unread: true, sortAt: 30 });
+  assert.deepEqual(all?.get('x-tab'), NONE, '鍵のないタブ');
+  for (const [id, value] of all ?? []) if (id.startsWith('d:')) assert.deepEqual(value.known, false, '重複した鍵');
+
+  // Chat の ps の行が消えても、同じ worktree とタブのセッションから前値を引く。
+  world.setPs([psW('wt-a', [psA('t:1', unread(10))]), psW('wt-b', [psA('u:3', unread(30))])]);
+  await next();
+  assert.deepEqual(await bell('chat:c1'), { known: false, unread: true, sortAt: 20 });
+  // セッションが変われば、前のセッションの値を使わない。
+  world.setTabs([
+    { worktreeId: 'wt-a', tabs: [termTab('t', '1'), sessionTab('c1', 's2')] },
+    { worktreeId: 'wt-b', tabs: [] },
+  ]);
+  await next();
+  assert.deepEqual(await bell('chat:c1'), NONE);
+  // 別の worktree の同じ paneKey には引き継がない。
+  world.setPs([psW('wt-b', [psA('u:3', unread(30)), psA('t:1', null)])]);
+  await next();
+  assert.deepEqual(await bell('t:1'), { known: false, unread: true, sortAt: 10 });
+  world.setTabs([{ worktreeId: 'wt-b', tabs: [] }]);
+  await next();
+  assert.deepEqual(await bell('t:1'), NONE, 'wt-b の t:1 は wt-a の値を使わない');
+});
+
+test('ベルは truncated の読みで消えた鍵を捨てず、全件の ps と tabs の両方から消えた鍵だけを捨てる。再起動で空になる（T-04）', async () => {
+  const { world, next, bell } = bellSetup();
+  world.setPs([psW('wt-a', [psA('u:1', unread(10)), psA('u:2', unread(20))])]);
+  assert.deepEqual(await bell('u:1'), { known: true, unread: true, sortAt: 10 });
+  world.setPs([psW('wt-a', [psA('u:2', unread(21))])], true);
+  await next();
+  world.setPs([psW('wt-a', [psA('u:1', null)])]);
+  await next();
+  assert.deepEqual(await bell('u:1'), { known: false, unread: true, sortAt: 10 }, 'truncated では捨てない');
+  world.setPs([psW('wt-a', [])]);
+  world.tabs = { ok: false, error: { kind: 'timeout', message: 'slow' } };
+  await next();
+  world.setPs([psW('wt-a', [psA('u:1', null)])]);
+  world.setTabs([]);
+  await next();
+  assert.deepEqual(await bell('u:1'), { known: false, unread: true, sortAt: 10 }, 'tabs が読めない周回では捨てない');
+  world.setPs([psW('wt-a', [])]);
+  await next();
+  world.setPs([psW('wt-a', [psA('u:1', null)])]);
+  await next();
+  assert.deepEqual(await bell('u:1'), NONE, '完全に消えた後の再登場は前値を持たない');
+
+  const fresh = bellSetup();
+  fresh.world.setPs([psW('wt-a', [psA('u:1', null)])]);
+  assert.deepEqual(await fresh.bell('u:1'), NONE, '再起動は空');
+});
+
+test('ベルは読み終えた時点で既に古い ps の読みで前値を置き換えず、その周回で記憶を捨てない（T-03・F-01）', async () => {
+  const { world, next, bell } = bellSetup();
+  world.setPs([psW('wt-a', [psA('u:1', unread(200))])]);
+  await next();
+  assert.deepEqual(await bell('u:1'), { known: true, unread: true, sortAt: 200 });
+  world.psDelaySeconds = 200;
+  world.setPs([psW('wt-a', [psA('u:1', seen(300))])]);
+  await next();
+  assert.deepEqual(await bell('u:1'), { known: false, unread: true, sortAt: 200 }, '古い読みの既読で上書きしない');
+  world.setPs([psW('wt-a', [])]);
+  await next();
+  world.psDelaySeconds = 0;
+  world.setPs([psW('wt-a', [psA('u:1', null)])]);
+  await next();
+  assert.deepEqual(await bell('u:1'), { known: false, unread: true, sortAt: 200 }, '古い周回では捨てない');
+});
+
+test('ベルは別の worktree に同じ id のエージェントがいれば、どちらにも割り当てない（T-04・AC4）', async () => {
+  const { world, bells } = bellSetup();
+  world.setTabs([
+    { worktreeId: 'wt-a', tabs: [termTab('t', '1')] },
+    { worktreeId: 'wt-b', tabs: [termTab('t', '1')] },
+  ]);
+  world.setPs([psW('wt-a', [psA('t:1', seen(5))]), psW('wt-b', [psA('t:1', unread(9))])]);
+  assert.deepEqual((await bells())?.get('t:1'), NONE);
 });

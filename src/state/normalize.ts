@@ -84,7 +84,7 @@ export function terminalTabIdentity(tab: Pick<OrcaTab, 'parentTabId' | 'leafId' 
 }
 
 /** 構造化 Chat のセッションの ps の paneKey。Orca v1.4.259 の src/shared/agent-session/view/structured-agent-session-projection.ts と同じ式。 */
-function structuredPaneKey(sessionId: string): string {
+export function structuredPaneKey(sessionId: string): string {
   const hex = createHash('sha256').update(sessionId, 'utf8').digest('hex').slice(0, 32);
   const leaf = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
   return `structured-agent-session-${sessionId}:${leaf}`;

@@ -106,6 +106,16 @@ export interface ApexQuestion {
   answered: boolean | null;
 }
 
+/**
+ * 頂点自身の Orca の未読の判定（iss-00120 D-03）。known が真なら今の読みの値、偽なら同じ頂点の前の値（なければ両方 null）。
+ * 判定・並び・通知の入力には使わない。
+ */
+export interface ApexBell {
+  known: boolean;
+  unread: boolean | null;
+  sortAt: number | null;
+}
+
 export interface ApexItem {
   id: string;
   kind: AgentKind;
@@ -137,6 +147,8 @@ export interface ApexItem {
   waitingMembers: ApexWaitingMember[];
   /** 対応のカードの材料（iss-00080）。A3 の猶予や頂点の状態に関わらず、問いがあれば出す。並びは Dispatch の並び、ask が先。 */
   questions: ApexQuestion[];
+  /** 頂点自身の Orca の未読の判定（iss-00120）。頂点にだけ付ける。 */
+  bell: ApexBell;
 }
 
 export interface UnlinkedAgentItem {
