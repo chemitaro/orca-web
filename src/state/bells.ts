@@ -102,10 +102,13 @@ export class BellMemory {
       const key = keys[i];
       if (key) put(owners, agent.worktreeId, key, (lookup(owners, agent.worktreeId, key) ?? 0) + 1);
     });
+    // 結果は id で渡すので、同じ id のエージェントが複数いれば（別の worktree など）どれにも割り当てない。
+    const ids = new Map<string, number>();
+    for (const agent of input.agents) ids.set(agent.id, (ids.get(agent.id) ?? 0) + 1);
     const result = new Map<string, ApexBell>();
     input.agents.forEach((agent, i) => {
       const key = keys[i];
-      if (!key || lookup(owners, agent.worktreeId, key) !== 1) {
+      if (!key || lookup(owners, agent.worktreeId, key) !== 1 || ids.get(agent.id) !== 1) {
         result.set(agent.id, { known: false, unread: null, sortAt: null });
         return;
       }

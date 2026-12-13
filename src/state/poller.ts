@@ -406,7 +406,7 @@ export class StatePoller {
         jobs.push(
           guard(() => this.#reader.worktreePs()).then((r) => {
             this.#record('worktreePs', at, r);
-            if (r.ok) this.#bells.record(r.data);
+            if (r.ok && this.#freshFast(at)) this.#bells.record(r.data);
           }),
         );
         jobs.push(guard(() => this.#reader.terminals()).then((r) => this.#record('terminals', at, r)));
@@ -436,9 +436,15 @@ export class StatePoller {
         : { state: 'connected', reason: null, checkedAt };
   }
 
-  /** この周回で ps と tabs の両方を全件読めたときだけ、両方から消えた鍵のベルの記憶を捨てる（iss-00120 D-02）。 */
+  /** fast の組の at に成功した読みが、今まだ新しいか（normalizeState の stale と同じ規則）。 */
+  #freshFast(at: number): boolean {
+    return this.#now() - at <= STALE_FACTOR * this.#interval('fast');
+  }
+
+  /** この周回で ps と tabs の両方を全件・新しいうちに読めたときだけ、両方から消えた鍵のベルの記憶を捨てる（iss-00120 D-02）。 */
   #pruneBells(at: number): void {
-    const full = (s: Snap) => s.fetchedAt === at && s.lastSuccessAt === at && s.error === null && !s.truncated;
+    const full = (s: Snap) =>
+      s.fetchedAt === at && s.lastSuccessAt === at && s.error === null && !s.truncated && this.#freshFast(at);
     const ps = this.#sources.worktreePs;
     const tabs = this.#sources.tabs;
     if (full(ps) && full(tabs)) this.#bells.prune(ps.data as OrcaPsWorktree[], tabs.data as OrcaTabSnapshot[]);

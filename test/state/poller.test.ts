@@ -653,6 +653,8 @@ const sessionTab = (id: string, sessionId: string): OrcaTab => ({ ...chatTab(0),
 
 class BellWorld {
   ps: SourceRead<OrcaPsWorktree[]> = { ok: true, data: [], truncated: false };
+  /** ps の読みにかかる秒数（読みの間に時計を進める）。 */
+  psDelaySeconds = 0;
   tabs: SourceRead<OrcaTabSnapshot[]> = { ok: true, data: [], truncated: false };
   setPs(rows: OrcaPsWorktree[], truncated = false): void {
     this.ps = { ok: true, data: rows, truncated };
@@ -665,10 +667,14 @@ class BellWorld {
 function bellSetup() {
   const world = new BellWorld();
   const empty = async () => ({ ok: true as const, data: [], truncated: false });
+  const clock = new Clock();
   const reader: StateReader = {
     repos: empty,
     worktrees: empty,
-    worktreePs: async () => world.ps,
+    worktreePs: async () => {
+      clock.advance(world.psDelaySeconds);
+      return world.ps;
+    },
     terminals: empty,
     tabs: async () => world.tabs,
     runs: empty,
@@ -676,7 +682,6 @@ function bellSetup() {
     workers: empty,
     workerLaunch: async () => ({ ok: false, error: { kind: 'orca-error', message: 'none' } }),
   };
-  const clock = new Clock();
   const p = new StatePoller({ reader, capabilities: async () => report(), now: clock.now });
   const next = async () => {
     clock.advance(31);
@@ -802,4 +807,31 @@ test('ベルは truncated の読みで消えた鍵を捨てず、全件の ps �
   const fresh = bellSetup();
   fresh.world.setPs([psW('wt-a', [psA('u:1', null)])]);
   assert.deepEqual(await fresh.bell('u:1'), NONE, '再起動は空');
+});
+
+test('ベルは読み終えた時点で既に古い ps の読みで前値を置き換えず、その周回で記憶を捨てない（T-03・F-01）', async () => {
+  const { world, next, bell } = bellSetup();
+  world.setPs([psW('wt-a', [psA('u:1', unread(200))])]);
+  await next();
+  assert.deepEqual(await bell('u:1'), { known: true, unread: true, sortAt: 200 });
+  world.psDelaySeconds = 200;
+  world.setPs([psW('wt-a', [psA('u:1', seen(300))])]);
+  await next();
+  assert.deepEqual(await bell('u:1'), { known: false, unread: true, sortAt: 200 }, '古い読みの既読で上書きしない');
+  world.setPs([psW('wt-a', [])]);
+  await next();
+  world.psDelaySeconds = 0;
+  world.setPs([psW('wt-a', [psA('u:1', null)])]);
+  await next();
+  assert.deepEqual(await bell('u:1'), { known: false, unread: true, sortAt: 200 }, '古い周回では捨てない');
+});
+
+test('ベルは別の worktree に同じ id のエージェントがいれば、どちらにも割り当てない（T-04・AC4）', async () => {
+  const { world, bells } = bellSetup();
+  world.setTabs([
+    { worktreeId: 'wt-a', tabs: [termTab('t', '1')] },
+    { worktreeId: 'wt-b', tabs: [termTab('t', '1')] },
+  ]);
+  world.setPs([psW('wt-a', [psA('t:1', seen(5))]), psW('wt-b', [psA('t:1', unread(9))])]);
+  assert.deepEqual((await bells())?.get('t:1'), NONE);
 });
