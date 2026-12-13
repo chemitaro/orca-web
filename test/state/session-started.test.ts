@@ -106,6 +106,7 @@ test('端末のタブの sessionStartedAt は firstStateStartedAt、なければ
             workingMode: null,
             stateStartedAt: T(3),
             taskTitle: null,
+            activity: null,
           },
         ],
       },

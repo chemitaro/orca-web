@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { OrcaCli, ReadOnlyOrcaCli } from '../../src/orca/orca-cli.ts';
+import { createStateReader } from '../../src/orca/read-state.ts';
 import type { CliRecording, Recording, RpcRecording } from '../../src/orca/replay/recording.ts';
+import { ReplayCliRunner, ReplayRpcTransport } from '../../src/orca/replay/replay.ts';
 import { assertRecordingSafe, isSafeString, Pseudonymizer, sanitizeRecording } from '../../src/orca/replay/sanitize.ts';
+import { ReadOnlyRpc } from '../../src/orca/rpc.ts';
 
 const HOME = '/Users/someone';
 const U1 = '0b9c1f2e-1111-4a2b-8c3d-aaaaaaaaaaaa';
@@ -193,4 +197,74 @@ test('JSON の配列の規則は、仮名を含む要素だけを安全とし、
   for (const safe of ['[]', '["task_hex-1"]', '["task_hex-1","task_hex-2"]', '["uuid-3"]']) {
     assert.equal(isSafeString(safe), true, safe);
   }
+});
+
+test('activity の合成録画は仮名化で3値を保ち、title を仮名にして秘密を落とし、新旧の録画とも同じ読みの境界を通る（T-02）', async () => {
+  const psResult = (activity: unknown) => ({
+    worktrees: [
+      {
+        worktreeId: WT,
+        path: `${HOME}/workspace/repo/worktrees/feature`,
+        agents: [{ paneKey: `${U1}:${U2}`, activity }],
+      },
+    ],
+    totalCount: 1,
+    truncated: false,
+  });
+  const raw: CliRecording = {
+    version: 1,
+    kind: 'cli',
+    entries: [
+      {
+        argv: ['worktree', 'ps', '--limit', '10000', '--json'],
+        exitCode: 0,
+        stdout: JSON.stringify({
+          ok: true,
+          result: psResult({
+            listed: false,
+            unread: true,
+            sortAt: 0,
+            title: 'please review my private plan',
+            apiToken: 'tok-9',
+          }),
+        }),
+        stderr: '',
+        delayMs: 0,
+      },
+    ],
+  };
+  const unsafeTitle = JSON.parse(raw.entries[0]?.stdout ?? '{}');
+  assert.throws(() => assertRecordingSafe(raw, { homeDir: HOME }), /unsafe recording/);
+  assert.throws(
+    () =>
+      assertRecordingSafe(
+        cli(JSON.stringify({ ok: true, result: { activity: unsafeTitle.result.worktrees[0].agents[0].activity } })),
+      ),
+    /unsafe recording/,
+  );
+  const clean = sanitizeRecording(raw) as CliRecording;
+  const text = JSON.stringify(clean);
+  for (const leaked of ['private plan', 'tok-9', 'apiToken', 'someone', U1]) assert.ok(!text.includes(leaked), leaked);
+  assert.doesNotThrow(() => assertRecordingSafe(clean, { homeDir: HOME }));
+  const activity = JSON.parse(clean.entries[0]?.stdout ?? '{}').result.worktrees[0].agents[0].activity;
+  assert.equal(activity.listed, false);
+  assert.equal(activity.unread, true);
+  assert.equal(activity.sortAt, 0);
+  assert.match(activity.title, /^text-\d+$/);
+
+  const read = async (recording: CliRecording) => {
+    const reader = createStateReader(
+      new ReadOnlyOrcaCli(new OrcaCli(new ReplayCliRunner(recording))),
+      new ReadOnlyRpc(new ReplayRpcTransport({ version: 1, kind: 'rpc', exchanges: [] })),
+    );
+    const ps = await reader.worktreePs();
+    assert.ok(ps.ok);
+    return ps.data[0]?.agents[0]?.activity;
+  };
+  assert.deepEqual(await read(clean), { listed: false, unread: true, sortAt: 0 });
+  const old: CliRecording = {
+    ...clean,
+    entries: clean.entries.map((e) => ({ ...e, stdout: JSON.stringify({ ok: true, result: psResult(undefined) }) })),
+  };
+  assert.equal(await read(sanitizeRecording(old) as CliRecording), null);
 });
