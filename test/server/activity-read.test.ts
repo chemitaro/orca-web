@@ -13,7 +13,9 @@ import { createAppServer } from '../../src/server/app.ts';
 import { TokenStore } from '../../src/server/guard.ts';
 import { structuredPaneKey } from '../../src/state/normalize.ts';
 import { StatePoller } from '../../src/state/poller.ts';
+import { createActivityController, readFrameEvidence } from '../../web/activity-read.js';
 import { buildApexesView } from '../../web/apexes-view.js';
+import { createWriter } from '../../web/write.js';
 import { report } from '../state/helpers.ts';
 
 async function app(t: TestContext, chat = false, wired = true) {
@@ -120,7 +122,7 @@ async function app(t: TestContext, chat = false, wired = true) {
     });
   }
   token = ((await send('{}', {}, 'POST', '/api/token')).json as { token: string }).token;
-  return { send, body, calls, logs, control, agent, pane, poller };
+  return { send, body, calls, logs, control, agent, pane, poller, port, origin };
 }
 test('実トークンで両種の未読を1件だけ送り、仮名の記録だけを残す', async (t) => {
   for (const chat of [false, true]) {
@@ -313,4 +315,107 @@ test('未配線・直読失敗は確認不能で記録なし', async (t) => {
     assert.equal(f.calls.length, wired ? 1 : 0);
     assert.deepEqual(f.logs, []);
   }
+});
+
+/** 画面の writer が使う fetch を、同じオリジンの実 HTTP に渡す（ブラウザーが付ける Origin を添える）。 */
+function pageFetch(port: number, origin: string) {
+  return (url: string, init: Record<string, unknown>) =>
+    new Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>((resolve, reject) => {
+      const headers = { origin, ...(init.headers as Record<string, string>) };
+      const req = http(
+        { agent: false, hostname: '127.0.0.1', port, method: String(init.method), path: url, headers },
+        (res) => {
+          let text = '';
+          res.on('data', (chunk) => {
+            text += chunk;
+          });
+          res.on('end', () => {
+            const status = res.statusCode ?? 0;
+            resolve({ ok: status >= 200 && status < 300, status, json: async () => JSON.parse(text) });
+          });
+        },
+      );
+      req.on('error', reject);
+      req.end(String(init.body ?? ''));
+    });
+}
+
+test('T-09 AC1〜8：合成した親画面と枠から HTTP と偽輸送まで、両種で固定した値を1回だけ送り、点は変えない', async (t) => {
+  for (const chat of [false, true]) {
+    const f = await app(t, chat);
+    const doc = (await f.send('', {}, 'GET', '/api/apexes')).json as ApexListDocument;
+    assert.equal(doc.items[0]?.id, f.body.agentId);
+    const writer = createWriter({ fetch: pageFetch(f.port, f.origin) });
+    const sent: Promise<unknown>[] = [];
+    const page = {
+      frame: null as unknown,
+      selectedId: f.body.agentId,
+      memberView: false,
+      doc,
+      error: null,
+      visible: true,
+    };
+    const controller = createActivityController({
+      current: () => ({ ...page }),
+      read: readFrameEvidence,
+      send: (body: unknown, beforeSend: () => boolean) => {
+        const p = writer.sendOnce('/api/activity/read', body, beforeSend);
+        sent.push(p);
+        return p;
+      },
+    });
+    const open = () => {
+      const childDoc: Record<string, unknown> = {
+        visibilityState: 'visible',
+        orcaWebActivityEvidence: {
+          state: 'rendered',
+          agentId: f.body.agentId,
+          sessionKey: f.body.sessionKey,
+          readStartedAt: new Date(2_020).toISOString(),
+          readAt: new Date(2_100).toISOString(),
+        },
+      };
+      const frame = { dataset: { agentId: f.body.agentId, compose: 'on' }, contentDocument: childDoc };
+      page.frame = frame;
+      controller.frameChanged(frame);
+      controller.evaluate();
+    };
+    open();
+    controller.evaluate();
+    await new Promise((resolve) => setImmediate(resolve));
+    await Promise.all(sent);
+    // 完了後に同じ組で開き直しても送らない。
+    open();
+    const results = await Promise.all(sent);
+    assert.equal(results.length, 1);
+    assert.deepEqual(results[0], { status: 200, body: { ok: true, result: 'submitted' } });
+    assert.deepEqual(
+      f.calls.filter((call) => call[0] === 'agentActivity.setRead'),
+      [['agentActivity.setRead', { paneKeys: [f.pane], read: true, upToTimestamp: 20 }, { timeoutMs: 15000 }]],
+    );
+    // 応答では点を変えない（次の ps を待つ）。
+    const after = (await f.send('', {}, 'GET', '/api/apexes')).json as ApexListDocument;
+    assert.deepEqual(after.items[0]?.bell, { known: true, unread: true, sortAt: 20 });
+  }
+});
+
+test('T-09：既読の部品は同じオリジンの静的なファイルとして配り、CORS を付けない', async (t) => {
+  const f = await app(t);
+  const res = await new Promise<{ status?: number | undefined; cors?: string | undefined; type?: string | undefined }>(
+    (resolve, reject) => {
+      const req = http({ agent: false, hostname: '127.0.0.1', port: f.port, path: '/activity-read.js' }, (r) => {
+        r.resume();
+        r.on('end', () =>
+          resolve({
+            status: r.statusCode,
+            cors: r.headers['access-control-allow-origin'] as string | undefined,
+            type: r.headers['content-type'],
+          }),
+        );
+      });
+      req.on('error', reject);
+      req.end();
+    },
+  );
+  assert.deepEqual(res, { status: 200, cors: undefined, type: 'text/javascript; charset=utf-8' });
 });

@@ -128,3 +128,176 @@ export function decideActivity({ reservation, evidence, visible, tried, stopped 
   if (!(reservation.sortAt + READ_MARGIN_MS <= start && start <= end)) return 'drop';
   return visible ? 'try' : 'wait';
 }
+
+// ---- 親（指揮の画面）：予約と一回性（D-01・D-03） ----
+
+/** 既読の口（同じオリジンだけ）。 */
+export const ACTIVITY_PATH = '/api/activity/read';
+/** 復元（?apex=）で、最初の読みの開始から枠を作るまで待つ上限。 */
+export const RESTORE_TIMEOUT_MS = 15_000;
+
+/**
+ * 開く枠の未読を固定する（純粋な関数）。取得の誤りがなく、一覧に同じ id がちょうど1行で、worktree があり、
+ * bell が既知の未読で sortAt が非負の安全な整数（0 を含む）のときだけ値を写す。前値・位置・lastActivityAt は使わない。
+ * @returns {{ agentId: string, worktreeId: string, sortAt: number } | null}
+ */
+export function reserveActivity(doc, error, agentId) {
+  if ((error !== null && error !== undefined) || typeof agentId !== 'string' || agentId === '') return null;
+  const items = Array.isArray(doc?.items) ? doc.items : null;
+  if (!items) return null;
+  const found = items.filter((item) => item?.id === agentId);
+  if (found.length !== 1) return null;
+  const { worktreeId, bell } = found[0];
+  if (typeof worktreeId !== 'string' || worktreeId.trim() === '') return null;
+  if (bell?.known !== true || bell.unread !== true) return null;
+  if (!Number.isSafeInteger(bell.sortAt) || bell.sortAt < 0) return null;
+  return { agentId, worktreeId, sortAt: bell.sortAt };
+}
+
+/** 予約がまだ今の一覧で同じ worktree の一意な現在の未読・同じ時刻か。 */
+export function reservationHolds(reservation, doc, error) {
+  const now = reserveActivity(doc, error, reservation.agentId);
+  return now !== null && now.worktreeId === reservation.worktreeId && now.sortAt === reservation.sortAt;
+}
+
+/**
+ * 枠の子の文書から証拠と可視性を読む。読めない（別オリジン・まだない・例外）なら null。
+ * @returns {{ document: any, evidence: any, visible: boolean } | null}
+ */
+export function readFrameEvidence(frame) {
+  try {
+    const document = frame?.contentDocument;
+    if (!document) return null;
+    return { document, evidence: document[EVIDENCE_KEY] ?? null, visible: document.visibilityState === 'visible' };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 親の予約と一回性。注入した口だけを使う。
+ * - current()：今の親の状態 { frame, selectedId, memberView, doc, error, visible }。
+ * - read(frame)：readFrameEvidence。
+ * - send(body, beforeSend)：再送しない送り（write.js の sendOnce）。beforeSend が偽なら POST しない。
+ * 同じ (agentId, sortAt) は、トークンを取る前に同期で試行済みにし、成功・失敗・中止を問わず二度と試さない。
+ */
+export function createActivityController({ current, read, send }) {
+  let generation = 0;
+  /** @type {{ agentId: string, worktreeId: string, sortAt: number, frame: any, generation: number } | null} */
+  let reservation = null;
+  /** @type {Map<string, Set<number>>} */
+  const tried = new Map();
+  let stopped = false;
+
+  /** 予約が今の枠・選び・一覧と合うか。 */
+  function matches(res, page) {
+    return (
+      res.generation === generation &&
+      page.frame === res.frame &&
+      page.selectedId === res.agentId &&
+      !page.memberView &&
+      reservationHolds(res, page.doc, page.error)
+    );
+  }
+
+  function start(res, child) {
+    reservation = null;
+    const set = tried.get(res.agentId) ?? new Set();
+    set.add(res.sortAt);
+    tried.set(res.agentId, set);
+    const shown = child.document;
+    const sessionKey = child.evidence.sessionKey;
+    const body = { agentId: res.agentId, worktreeId: res.worktreeId, sessionKey, observedSortAt: res.sortAt };
+    // POST の直前に、世代・今の枠と文書・選び・描いた鍵・今の一覧・可視性を確かめ直す。
+    const beforeSend = () => {
+      const page = current();
+      if (stopped || !page.visible || !matches(res, page)) return false;
+      const now = read(res.frame);
+      return (
+        now !== null &&
+        now.document === shown &&
+        now.visible &&
+        now.evidence?.state === 'rendered' &&
+        now.evidence.agentId === res.agentId &&
+        now.evidence.sessionKey === sessionKey
+      );
+    };
+    Promise.resolve()
+      .then(() => send(body, beforeSend))
+      .then(
+        (result) => {
+          // 結果で枠やベルを変えない。非対応だけは、このページの以後の試行を止める。
+          if (result?.status === 501) stopped = true;
+        },
+        () => {},
+      );
+  }
+
+  function evaluate() {
+    const res = reservation;
+    if (!res) return;
+    const page = current();
+    if (!matches(res, page)) {
+      reservation = null;
+      return;
+    }
+    const child = read(res.frame);
+    const decision = decideActivity({
+      reservation: res,
+      evidence: child?.evidence ?? null,
+      visible: page.visible === true && child?.visible === true,
+      tried,
+      stopped,
+    });
+    if (decision === 'drop') reservation = null;
+    else if (decision === 'try' && child) start(res, child);
+  }
+
+  return {
+    /** 枠の要素が変わった（作り直し・外し）。古い予約を先に捨て、頂点の答えられる枠なら固定する。 */
+    frameChanged(frame) {
+      generation += 1;
+      reservation = null;
+      if (!frame) return;
+      const page = current();
+      const id = frame.dataset?.agentId;
+      if (page.frame !== frame || page.memberView || frame.dataset?.compose !== 'on' || id !== page.selectedId) return;
+      const fixed = reserveActivity(page.doc, page.error, id);
+      if (fixed) reservation = { ...fixed, frame, generation };
+      evaluate();
+    },
+    evaluate,
+    /** 送る前の予約を捨てる（pagehide）。 */
+    cancel() {
+      reservation = null;
+    },
+  };
+}
+
+/**
+ * 復元（?apex=）の保留。最初の読みが終わる（採用した成功か失敗）か、最初の読みの開始から上限が過ぎるまで枠を作らない。
+ * 読みが始まらない間（隠れていてポーリングが始まらない）は時計を使わない。
+ */
+export function createRestoreHold({ active, schedule, cancel, onRelease, timeoutMs = RESTORE_TIMEOUT_MS }) {
+  let holding = active === true;
+  let timer = null;
+  const release = () => {
+    if (!holding) return false;
+    holding = false;
+    if (timer !== null) cancel(timer);
+    timer = null;
+    return true;
+  };
+  return {
+    holding: () => holding,
+    started() {
+      if (!holding || timer !== null) return;
+      timer = schedule(() => {
+        timer = null;
+        if (release()) onRelease();
+      }, timeoutMs);
+    },
+    /** 最初の読みが終わった（呼び手がこの後に描く）。 */
+    settled: release,
+  };
+}

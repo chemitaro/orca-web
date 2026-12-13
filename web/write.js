@@ -61,5 +61,23 @@ export function createWriter(deps = {}) {
     return { status: res.status, body: json };
   }
 
-  return { send };
+  /**
+   * 再送しない書き込み（開いた頂点の既読、iss-00122 D-03）。トークンを得た後、beforeSend が偽なら POST しない。
+   * 401 でもトークンを捨てるだけで送り直さない。redirect は誤りにする。
+   * @param {string} path
+   * @param {unknown} body
+   * @param {() => boolean} beforeSend
+   * @returns {Promise<{ status: number, body: any, aborted?: boolean }>}
+   */
+  async function sendOnce(path, body, beforeSend) {
+    const text = JSON.stringify(body);
+    const value = await ensureToken();
+    if (!beforeSend()) return { status: 0, body: {}, aborted: true };
+    const res = await doFetch(path, { ...request('POST', { 'x-orca-web-token': value }, text), redirect: 'error' });
+    if (res.status === 401) token = null;
+    const json = await res.json().catch(() => ({}));
+    return { status: res.status, body: json };
+  }
+
+  return { send, sendOnce };
 }

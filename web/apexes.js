@@ -18,6 +18,16 @@
 // ［見て答える］はメンバーの答えるだけの枠（compose=off）に作り直し、［頂点に戻る］で頂点の枠に戻す（メンバーは URL に出さない）。
 // ［頂点に伝える］は頂点の枠（メンバーの枠なら作り直して）の入力欄に決めた型の下書きを入れるだけで、送らない
 // （口は embed/draft-receiver.js。枠を作るたびに送り手に知らせ、今の枠の準備の知らせを待つ）。どの切り替えも mayLeaveFrame を通す。
+// 開いた頂点の既読（iss-00122）：頂点の答えられる枠を作ったときだけ、一覧に一意な既知の未読の時刻を固定し、
+// 枠の中で最初の会話を描き終え、親子とも見えているときに1回だけ POST /api/activity/read を送る（activity-read.js）。
+// 送り直さない。点は送った結果ではなく、次の一覧の bell だけで変わる。?apex= の復元は最初の読みが終わるまで枠を作らない。
+import {
+  ACTIVITY_EVENT,
+  ACTIVITY_PATH,
+  createActivityController,
+  createRestoreHold,
+  readFrameEvidence,
+} from './activity-read.js';
 import { buildApexCards, buildDraftText, draftNotice, paneFrameTarget } from './apexes-cards-view.js';
 import {
   clearAgentFrame,
@@ -103,6 +113,27 @@ function currentExtrasOpen() {
 /** 今の枠（作り直したら送り手に知らせる）。 */
 let mountedFrame = null;
 
+// 開いた頂点の既読の予約と一回性（iss-00122）。送るのは再送しない送りだけ。
+const activity = createActivityController({
+  current: () => ({
+    frame: mountedFrame,
+    selectedId: selection.id,
+    memberView: memberView !== null,
+    doc: lastDoc,
+    error: lastError,
+    visible: document.visibilityState === 'visible',
+  }),
+  read: readFrameEvidence,
+  send: (body, beforeSend) => writer.sendOnce(ACTIVITY_PATH, body, beforeSend),
+});
+// ?apex= の復元は、最初の読みが終わるか、その開始から 15 秒まで枠を作らない（D-01）。
+const restoreHold = createRestoreHold({
+  active: selection.id !== null,
+  schedule: (fn, ms) => setTimeout(fn, ms),
+  cancel: (timer) => clearTimeout(timer),
+  onRelease: () => render(),
+});
+
 // 頂点の入力欄への下書きの送り手。今の枠の準備の知らせだけを覚える（同じオリジン・今の枠から）。
 const draftSender = createDraftSender({
   selfOrigin: location.origin,
@@ -117,6 +148,11 @@ function noteFrame(frame) {
   if (frame === mountedFrame) return;
   mountedFrame = frame;
   draftSender.frameCreated(frame);
+  // 今の iframe 要素の知らせだけを聞く（外した枠の知らせは捨てる）。
+  frame?.addEventListener(ACTIVITY_EVENT, () => {
+    if (frame === mountedFrame) activity.evaluate();
+  });
+  activity.frameChanged(frame);
 }
 
 // 「Orca で開く」の共有の部品。描き直しても同じ要素を見出しへ移す（要求の途中の表示を保つ）。
@@ -175,6 +211,11 @@ function renderPane() {
     ...parts,
   );
   if (refocus) /** @type {HTMLElement | null} */ (els.paneHead.querySelector('button[data-action="extras"]'))?.focus();
+  if (restoreHold.holding()) {
+    clearAgentFrame(els.paneFrame, '読み込み中…');
+    noteFrame(null);
+    return;
+  }
   noteFrame(mountAgentFrame(els.paneFrame, target.id, { compose: target.compose }));
 }
 
@@ -225,6 +266,7 @@ function applySelection(next) {
 function changeSelection(event) {
   if (event.type === 'select' && event.id === selection.id) return;
   if (!mayLeaveFrame(els.paneFrame, (text) => window.confirm(text))) return;
+  restoreHold.settled();
   applySelection(reduceSelection(selection, event));
 }
 
@@ -308,6 +350,7 @@ renderNotifyControl();
 
 /** 1回の読み。輪が新しい読みを始めていたら（isCurrent が偽）、古い結果で描かない。 */
 async function load(isCurrent) {
+  restoreHold.started();
   try {
     const res = await fetch(apexesApiPath(project), { cache: 'no-store' });
     if (!res.ok) throw new Error(String(res.status));
@@ -321,10 +364,14 @@ async function load(isCurrent) {
     lastError = error.message;
     notifyTracker.observeFailure();
   }
+  restoreHold.settled();
   const next = lastDoc ? reduceSelection(selection, { type: 'document', doc: lastDoc }) : selection;
   if (next !== selection) applySelection(next);
   else render();
+  activity.evaluate();
 }
+document.addEventListener('visibilitychange', () => activity.evaluate());
+window.addEventListener('pagehide', () => activity.cancel());
 
 render();
 startApexPolling({

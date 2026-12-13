@@ -230,3 +230,35 @@ test('iss-00106 T-04：900px 以上・選んでいないときは3列で右の�
     /els\.sections\.replaceChildren\(\.\.\.renderBoard\(document, boardColumns\(view\.sections\), \{ opened, \.\.\.rowOpenOptions \}\)\);/,
   );
 });
+
+test('iss-00122 T-07・T-09：入口は枠の作り直しで既読の予約を作り直し、一覧・可視性・枠の知らせで確かめ、再送しない送りを1か所だけ使う', () => {
+  const entry = read('apexes.js');
+  assert.match(entry, /from '\.\/activity-read\.js'/);
+  // 送るのは再送しない送り1か所だけで、宛先は既読の口。
+  assert.equal([...entry.matchAll(/writer\.sendOnce\(/g)].length, 1);
+  assert.match(entry, /writer\.sendOnce\(ACTIVITY_PATH, body, beforeSend\)/);
+  assert.equal([...entry.matchAll(/writer\.send\(/g)].length, 1, '開く口は1か所のまま');
+  // 枠が変わったときだけ予約を作り直し、今の iframe 要素の知らせだけを聞く。
+  const note = /function noteFrame\(frame\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
+  assert.match(note, /if \(frame === mountedFrame\) return;/);
+  assert.match(
+    note,
+    /frame\?\.addEventListener\(ACTIVITY_EVENT, \(\) => \{\s*if \(frame === mountedFrame\) activity\.evaluate\(\);/,
+  );
+  assert.match(note, /activity\.frameChanged\(frame\);/);
+  assert.match(entry, /addEventListener\('visibilitychange', \(\) => activity\.evaluate\(\)\)/);
+  assert.match(entry, /addEventListener\('pagehide', \(\) => activity\.cancel\(\)\)/);
+  // 一覧の更新の後に確かめる（予約を補充しない）。
+  const load = /async function load\(isCurrent\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
+  assert.match(load, /restoreHold\.started\(\);/);
+  assert.match(load, /restoreHold\.settled\(\);/);
+  assert.match(load, /activity\.evaluate\(\);\s*$/);
+  // 復元の保留の間は枠を作らない。
+  const pane = /function renderPane\(\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
+  const held = pane.indexOf('restoreHold.holding()');
+  const mount = pane.indexOf('noteFrame(mountAgentFrame(');
+  assert.ok(held >= 0 && held < mount, '保留の確かめは枠を作る前');
+  assert.match(entry, /createRestoreHold\(\{\s*active: selection\.id !== null,/);
+  const change = /function changeSelection\(event\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
+  assert.match(change, /restoreHold\.settled\(\);/, '利用者が選べば保留を解く');
+});

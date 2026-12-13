@@ -2,7 +2,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { decideActivity, initialEvidence, reduceEvidence } from '../../web/activity-read.js';
+import {
+  ACTIVITY_PATH,
+  createActivityController,
+  createRestoreHold,
+  decideActivity,
+  initialEvidence,
+  readFrameEvidence,
+  reduceEvidence,
+  reserveActivity,
+} from '../../web/activity-read.js';
+import { createWriter } from '../../web/write.js';
 
 const AGENT = 'chat:c';
 const KEY = '0123456789abcdef';
@@ -140,4 +150,377 @@ test('T-06：枠の画面は接続ごとに証拠を記録し、描き終えた�
   assert.match(code, /type: 'pause'/);
   assert.match(code, /'pagehide'/);
   assert.match(code, /publishEvidence\(document, evidence\)/);
+});
+
+// ---- S-05：予約と一回性（T-07〜09） ----
+
+const item = (over: Record<string, unknown> = {}) => ({
+  id: AGENT,
+  worktreeId: 'w',
+  bell: { known: true, unread: true, sortAt: 10_000 },
+  ...over,
+});
+const list = (...items: unknown[]) => ({ items });
+
+test('T-07 AC1：一覧に一意な頂点の既知の未読だけを固定し、未知・前値・既読・時刻の不正・重複・取得の誤りは固定しない', () => {
+  assert.deepEqual(reserveActivity(list(item()), null, AGENT), { agentId: AGENT, worktreeId: 'w', sortAt: 10_000 });
+  assert.deepEqual(reserveActivity(list(item({ bell: { known: true, unread: true, sortAt: 0 } })), null, AGENT), {
+    agentId: AGENT,
+    worktreeId: 'w',
+    sortAt: 0,
+  });
+  const none: [unknown, unknown, string | null][] = [
+    [list(item()), 'boom', AGENT],
+    [null, null, AGENT],
+    [list(item()), null, null],
+    [list(item(), item()), null, AGENT],
+    [list(item({ id: 'other' })), null, AGENT],
+    [list(item({ worktreeId: '' })), null, AGENT],
+    [list(item({ worktreeId: '  ' })), null, AGENT],
+    [list(item({ bell: { known: false, unread: true, sortAt: 10_000 } })), null, AGENT],
+    [list(item({ bell: { known: true, unread: false, sortAt: 10_000 } })), null, AGENT],
+    [list(item({ bell: null })), null, AGENT],
+    ...[null, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, '10000'].map(
+      (sortAt): [unknown, unknown, string] => [
+        list(item({ bell: { known: true, unread: true, sortAt } })),
+        null,
+        AGENT,
+      ],
+    ),
+  ];
+  for (const [doc, error, id] of none) assert.equal(reserveActivity(doc, error, id), null, JSON.stringify(doc));
+});
+
+/** 合成の親画面と iframe。枠の文書に証拠を置き、可視性を変えられる。 */
+function harness(over: { doc?: unknown } = {}) {
+  const sends: { body: unknown; allowed: boolean }[] = [];
+  const page = {
+    frame: null as null | { dataset: Record<string, string>; contentDocument: Record<string, unknown> | null },
+    selectedId: AGENT as string | null,
+    memberView: false,
+    doc: (over.doc ?? list(item())) as unknown,
+    error: null as string | null,
+    visible: true,
+  };
+  let reply: () => Promise<{ status: number; body: unknown }> = async () => ({
+    status: 200,
+    body: { ok: true, result: 'submitted' },
+  });
+  let gate: Promise<void> = Promise.resolve();
+  const controller = createActivityController({
+    current: () => ({ ...page }),
+    read: readFrameEvidence,
+    send: async (body: unknown, beforeSend: () => boolean) => {
+      await gate;
+      const allowed = beforeSend();
+      sends.push({ body, allowed });
+      if (!allowed) return { status: 0, body: {}, aborted: true };
+      return reply();
+    },
+  });
+  function mount(id = AGENT, compose = 'on') {
+    const childDoc: Record<string, unknown> = { visibilityState: 'visible' };
+    const frame: { dataset: Record<string, string>; contentDocument: Record<string, unknown> | null } = {
+      dataset: { agentId: id, compose },
+      contentDocument: childDoc,
+    };
+    page.frame = frame;
+    controller.frameChanged(frame);
+    return { frame, childDoc };
+  }
+  function draw(childDoc: Record<string, unknown>, start = 12_000, end = 12_100, over2: Record<string, unknown> = {}) {
+    childDoc.orcaWebActivityEvidence = evidence(start, end, over2);
+    controller.evaluate();
+  }
+  return {
+    page,
+    sends,
+    controller,
+    mount,
+    draw,
+    setReply: (r: typeof reply) => {
+      reply = r;
+    },
+    hold: () => {
+      let release = () => {};
+      gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => release();
+    },
+  };
+}
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const posted = (h: ReturnType<typeof harness>) => h.sends.filter((s) => s.allowed);
+
+test('T-07 AC1・3：開いて描き終えて見えていれば1回だけ送り、本文は固定した値と描いた会話の鍵だけ', async () => {
+  const h = harness();
+  const { childDoc } = h.mount();
+  h.controller.evaluate();
+  await flush();
+  assert.equal(h.sends.length, 0, '描画前は送らない');
+  h.draw(childDoc);
+  h.controller.evaluate();
+  await flush();
+  assert.deepEqual(posted(h), [
+    { body: { agentId: AGENT, worktreeId: 'w', sessionKey: KEY, observedSortAt: 10_000 }, allowed: true },
+  ]);
+  assert.equal(ACTIVITY_PATH, '/api/activity/read');
+});
+
+test('T-07：メンバーの枠・答えるだけの枠・選んでいない・選びと違う枠・取得の誤り・時刻なしは予約しない', async () => {
+  const cases: ((h: ReturnType<typeof harness>) => void)[] = [
+    (h) => {
+      h.page.memberView = true;
+    },
+    (h) => {
+      h.page.selectedId = null;
+    },
+    (h) => {
+      h.page.error = 'boom';
+    },
+    (h) => {
+      h.page.doc = list(item({ bell: { known: true, unread: true, sortAt: null } }));
+    },
+  ];
+  for (const setup of cases) {
+    const h = harness();
+    setup(h);
+    const { childDoc } = h.mount();
+    h.draw(childDoc);
+    await flush();
+    assert.equal(h.sends.length, 0);
+  }
+  for (const [id, compose] of [
+    ['member', 'on'],
+    [AGENT, 'off'],
+  ]) {
+    const h = harness();
+    const { childDoc } = h.mount(id, compose);
+    h.draw(childDoc);
+    await flush();
+    assert.equal(h.sends.length, 0, `${id} ${compose}`);
+  }
+});
+
+test('T-07：隠れて開いたら見えたときに送り、隠れている間（30秒の休止を含む）は保つ。見出しの記憶だけなら送らない', async () => {
+  const h = harness();
+  h.page.visible = false;
+  const { childDoc } = h.mount();
+  childDoc.visibilityState = 'hidden';
+  h.draw(childDoc);
+  await flush();
+  assert.equal(h.sends.length, 0);
+  // 休止中も描画済みの値は残る（子が保つ）。見えたら試す。
+  h.page.visible = true;
+  h.controller.evaluate();
+  await flush();
+  assert.equal(h.sends.length, 0, '子がまだ隠れている');
+  childDoc.visibilityState = 'visible';
+  h.controller.evaluate();
+  await flush();
+  assert.equal(posted(h).length, 1);
+  // 子の文書が読めない（別オリジン・単独・旧版）なら何もしない。
+  const g = harness();
+  const { frame } = g.mount();
+  frame.contentDocument = null;
+  g.controller.evaluate();
+  await flush();
+  assert.equal(g.sends.length, 0);
+});
+
+test('T-07：メンバーへ切り替えて戻ると、戻った枠で改めて固定し、試行済みでなければ1回送る', async () => {
+  const h = harness();
+  const first = h.mount();
+  h.page.memberView = true;
+  h.mount('member', 'off');
+  h.draw(first.childDoc);
+  await flush();
+  assert.equal(h.sends.length, 0, '離れた枠の描画では送らない');
+  h.page.memberView = false;
+  const back = h.mount();
+  h.draw(back.childDoc);
+  await flush();
+  assert.equal(posted(h).length, 1);
+});
+
+test('T-08 AC2・4：トークン待ちに選択解除・A→B→A・非表示・別時刻・別文書・失効なら POST しない', async () => {
+  const changes: ((h: ReturnType<typeof harness>, child: ReturnType<ReturnType<typeof harness>['mount']>) => void)[] = [
+    (h) => {
+      h.page.selectedId = null;
+      h.page.frame = null;
+      h.controller.frameChanged(null);
+    },
+    (h) => {
+      h.page.selectedId = 'b';
+      h.mount('b');
+      h.page.selectedId = AGENT;
+      h.mount();
+    },
+    (h) => {
+      h.page.visible = false;
+    },
+    (h) => {
+      h.page.doc = list(item({ bell: { known: true, unread: true, sortAt: 11_000 } }));
+    },
+    (_h, child) => {
+      child.frame.contentDocument = { visibilityState: 'visible', orcaWebActivityEvidence: evidence(12_000, 12_100) };
+    },
+    (_h, child) => {
+      child.childDoc.orcaWebActivityEvidence = { state: 'expired' };
+    },
+  ];
+  for (const change of changes) {
+    const h = harness();
+    const release = h.hold();
+    const child = h.mount();
+    h.draw(child.childDoc);
+    change(h, child);
+    release();
+    await flush();
+    assert.equal(posted(h).length, 0);
+    assert.ok(h.sends.length <= 1);
+    // 中止した組は未試行に戻さない。
+    h.page.selectedId = AGENT;
+    h.page.visible = true;
+    h.page.doc = list(item());
+    const again = h.mount();
+    h.draw(again.childDoc);
+    await flush();
+    assert.equal(posted(h).length, 0, '同じ組は二度試さない');
+  }
+});
+
+test('T-08 AC4・8：可視の重複・401・通信失敗・開き直しでも同じ組は高々1回。別時刻の開き直しは1回、非対応で以後止める', async () => {
+  for (const fail of [
+    async () => ({ status: 401, body: { ok: false } }),
+    async () => {
+      throw new Error('offline');
+    },
+    async () => ({ status: 502, body: { ok: false, error: 'unconfirmed' } }),
+  ]) {
+    const h = harness();
+    h.setReply(fail);
+    const { childDoc } = h.mount();
+    h.draw(childDoc);
+    h.controller.evaluate();
+    h.controller.evaluate();
+    await flush();
+    const again = h.mount('b');
+    h.page.selectedId = 'b';
+    h.page.selectedId = AGENT;
+    const back = h.mount();
+    h.draw(back.childDoc);
+    h.draw(again.childDoc);
+    await flush();
+    assert.equal(h.sends.length, 1);
+  }
+  const h = harness();
+  const { childDoc } = h.mount();
+  h.draw(childDoc);
+  await flush();
+  // 新しい未読（別の時刻）は、今の枠では送らない（上限を動かさない）。
+  h.page.doc = list(item({ bell: { known: true, unread: true, sortAt: 20_000 } }));
+  h.controller.evaluate();
+  await flush();
+  assert.equal(h.sends.length, 1);
+  // 開き直せば別時刻として1回。
+  const reopen = h.mount();
+  h.draw(reopen.childDoc, 22_000, 22_100);
+  await flush();
+  assert.equal(posted(h).length, 2);
+  // 非対応なら、以後の組は試さない。
+  h.setReply(async () => ({ status: 501, body: { ok: false, error: 'unsupported' } }));
+  h.page.doc = list(item({ bell: { known: true, unread: true, sortAt: 30_000 } }));
+  const third = h.mount();
+  h.draw(third.childDoc, 32_000, 32_100);
+  await flush();
+  assert.equal(posted(h).length, 3);
+  h.page.doc = list(item({ bell: { known: true, unread: true, sortAt: 40_000 } }));
+  const fourth = h.mount();
+  h.draw(fourth.childDoc, 42_000, 42_100);
+  await flush();
+  assert.equal(h.sends.length, 3, '非対応の後は送らない');
+});
+
+test('T-08：一覧の更新で同じ未読を確かめられなくなれば、送る前の予約を捨て、後の一覧から補充しない', async () => {
+  const h = harness();
+  h.page.visible = false;
+  const { childDoc } = h.mount();
+  h.draw(childDoc);
+  h.page.doc = list(item({ bell: { known: false, unread: true, sortAt: 10_000 } }));
+  h.controller.evaluate();
+  h.page.doc = list(item());
+  h.page.visible = true;
+  h.controller.evaluate();
+  await flush();
+  assert.equal(h.sends.length, 0);
+  // 枠を離れれば（pagehide を含む）送る前の予約を捨てる。
+  const g = harness();
+  g.page.visible = false;
+  const m = g.mount();
+  g.draw(m.childDoc);
+  g.controller.cancel();
+  g.page.visible = true;
+  g.controller.evaluate();
+  await flush();
+  assert.equal(g.sends.length, 0);
+});
+
+test('T-08：再送しない送り（sendOnce）は 401 でも1回だけで、直前の確かめが偽なら POST しない', async () => {
+  const calls: { url: string; init: Record<string, unknown> }[] = [];
+  let status = 401;
+  const fetch = async (url: string, init: Record<string, unknown>) => {
+    calls.push({ url, init });
+    if (url === '/api/token')
+      return { ok: true, status: 200, json: async () => ({ token: 't', expiresAt: '2099-01-01T00:00:00Z' }) };
+    return { ok: status === 200, status, json: async () => ({ ok: false }) };
+  };
+  const writer = createWriter({ fetch, now: () => 0 });
+  assert.equal((await writer.sendOnce(ACTIVITY_PATH, { a: 1 }, () => true)).status, 401);
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    ['/api/token', ACTIVITY_PATH],
+  );
+  const post = calls[1]?.init ?? {};
+  assert.equal(post.method, 'POST');
+  assert.equal(post.redirect, 'error');
+  assert.equal(post.referrerPolicy, 'same-origin');
+  assert.equal(post.cache, 'no-store');
+  assert.equal(post.mode, 'same-origin');
+  // 401 の後はトークンを取り直すが、送り直さない。確かめが偽なら POST しない。
+  status = 200;
+  const aborted = await writer.sendOnce(ACTIVITY_PATH, { a: 1 }, () => false);
+  assert.equal(aborted.aborted, true);
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    ['/api/token', ACTIVITY_PATH, '/api/token'],
+  );
+});
+
+test('T-07：復元は最初の読みが終わるまで（成功・失敗）か、最初の読みの開始から15秒まで枠を作らない', () => {
+  const timers: { fn: () => void; ms: number }[] = [];
+  const schedule = (fn: () => void, ms: number) => {
+    timers.push({ fn, ms });
+    return timers.length;
+  };
+  let released = 0;
+  const hold = createRestoreHold({ active: true, schedule, cancel: () => {}, onRelease: () => released++ });
+  assert.equal(hold.holding(), true);
+  assert.equal(timers.length, 0, '読みが始まるまで時計を使わない（隠れて読まない間は開く前）');
+  hold.started();
+  hold.started();
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0]?.ms, 15_000);
+  hold.settled();
+  assert.equal(hold.holding(), false);
+  timers[0]?.fn();
+  assert.equal(released, 0, '解いた後の時間切れは何もしない');
+  const late = createRestoreHold({ active: true, schedule, cancel: () => {}, onRelease: () => released++ });
+  late.started();
+  timers.at(-1)?.fn();
+  assert.equal(late.holding(), false);
+  assert.equal(released, 1);
+  const off = createRestoreHold({ active: false, schedule, cancel: () => {}, onRelease: () => released++ });
+  assert.equal(off.holding(), false);
 });
