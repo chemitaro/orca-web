@@ -54,3 +54,21 @@ e71fae4。T-07〜09 は ACTIVITY_PATH 等の未実装（SyntaxError: export な�
 ### Phase B 区切りのレビュー（S-05 後）
 
 範囲 fb1ff0fb..e71fae406555b5500968b89b0e31111939eb0411（clean）。review-run run --kind code、anthropic Opus 5.5（claude-opus-5-5）/ high、axis both、--billing なし。正本は requirement・design・plan（plan は status 更新後の sha256 c940755d…）。記録は worktree の `.workbench/code-review/iss-00122-s05/round-1.json`・`round-1.check.json`（valid、pass、P0=0、P1=0、P2=0、P3=0）。1回目の起動は spec-dock/templates 配下の .workbench との曖昧さで exit 64（レビュー前の機械的な失敗）。worktree 直下に Git 無視の .workbench を作って再実行した。Gemini は正本が Git 管理外のため gemini-lane.md §3・5 により未取得（送信なし）。レビュアーが挙げた安全側の残りリスク：一覧の完全性の欠けで unavailable になる、休止からの再開 snapshot の前に保った証拠で試しうる（サーバーが鍵を照合）、並行2要求の分散の一回性は保証外（設計どおり）。次は S-06（I5）で、検証先の準備は統括が手配する。
+
+### Phase B S-06（I5、途中。統括の判断待ち）
+
+2026-12-13、ui 担当（Opus 5.5 / medium）。候補 HEAD e71fae4、Orca の CLI `/Applications/Orca.app/.../orca`、Node v26.15.0（シェルの版。.node-version は 24）。検証先は統括が用意した bell-verify の親なし頂点2件（端末1・構造化 Chat 1）だけ。一時起動 `.workbench/i5/serve.ts`（Git 管理外）が wireOrca・StatePoller・TranscriptHub・createAppHandler と実物の createActivityRead を使い、127.0.0.1:8795 だけで待ち受け、開く口・送信は渡さず、専用の門の輸送を包んで実測前に固定した paneKey 1件以外を遮断（遮断の発生0）。ブラウザーは空のプロファイルの Chrome（CDP で操作、Browser.close で終了、プロファイル削除済み）。観測は `orca worktree ps --json --limit 1000` から検証先2件の unread・sortAt と worktree の unread・hasHostSidebarActivity だけを抽出。
+
+| 項目 | 結果 |
+|---|---|
+| 開いた時点の既読（端末） | 合格。setRead 1回、applied=true、submitted。直後の ps で端末の unread=false、Chat は unread のまま（別対象の不変）。 |
+| 開いた時点の既読（構造化 Chat） | 合格。同上。画面の点も次の一覧で消え、端末の点は残った。 |
+| 開いたままの次の返答 | 合格（両種）。返答後の ps 4回と画面で unread のまま、追送0（輸送1回・POST 1回のまま）。 |
+| 送出直前の保留 | 合格（端末）。輸送の直前で保留中に返答を起こし新しい未読（sortAt +517287ms）を確認後、元の上限 15 秒で1回だけ通した。applied=true でも新しい未読は ps 4回で残った（applied は既読の証にならない）。 |
+| 隠れた画面の可視化 | 合格（Chat）。背景タブで25秒 POST 0、可視化の後に POST 1回。 |
+| worktree の旗 | 合格（維持）。2件とも既読にした後も worktree の unread・hasHostSidebarActivity は真のまま。 |
+| ソケットの権限 | 合格。全6回の輸送が ok・applied=true、権限の誤りなし。 |
+| readAt − sortAt の余裕 | readStartedAt − sortAt は 206394〜639305ms、readAt − readStartedAt は 6〜27ms（2000ms の境界に近い例なし。I5 の頂点は開く前に返答済み）。 |
+| OS の通知・完了の点 | 確かめられず（OS 通知を読む手段を使っていない）。 |
+| 別の検証用端末での表示 | 確かめられず（127.0.0.1 だけで待ち受けたため）。 |
+| 正当な要求の安全側の失敗 | 要判断。実機の開く操作7回中2回が unavailable（書き込み0、同じページでは再試行しない）。既読済みの対象への要求90回（書き込みは起き得ない）で 28回 unavailable（約31%）：snapshot の tabs.fetchedAt≠worktreePs.fetchedAt 22回、workers.stale 8回（重複2）。原因は poller の fast の周回で tabs と worktreePs を別々に記録するため（src/state/poller.ts の #read）、周回中は時刻がずれる。仕様の P2（fast 周回の途中に限り拒否され得る）の想定より頻度が高い。 |
