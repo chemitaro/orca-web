@@ -414,19 +414,20 @@ export class StatePoller {
 
     if (g === 'fast') {
       const readTabs = report.features.readTabs;
-      const jobs: Promise<void>[] = [];
-      if (readTabs.available) jobs.push(guard(() => this.#reader.tabs()).then((r) => this.#record('tabs', at, r)));
-      else this.#fail(['tabs', 'chatOptions'], at, unavailable('readTabs', readTabs.missing));
-      if (readState.available) {
-        jobs.push(
-          guard(() => this.#reader.worktreePs()).then((r) => {
-            this.#record('worktreePs', at, r);
-            if (r.ok && this.#freshFast(at)) this.#bells.record(r.data);
-          }),
-        );
-        jobs.push(guard(() => this.#reader.terminals()).then((r) => this.#record('terminals', at, r)));
+      // tabs と worktreePs は両方を読み終えてから同じ時刻で記録する。片方だけ新しい間を作らない（既読の照合。iss-00122 S-06）。
+      const tabs = readTabs.available ? guard(() => this.#reader.tabs()) : null;
+      if (!readTabs.available) this.#fail(['tabs', 'chatOptions'], at, unavailable('readTabs', readTabs.missing));
+      const ps = readState.available ? guard(() => this.#reader.worktreePs()) : null;
+      const terminals = readState.available
+        ? guard(() => this.#reader.terminals()).then((r) => this.#record('terminals', at, r))
+        : null;
+      const [tabsResult, psResult] = await Promise.all([tabs, ps]);
+      if (tabsResult) this.#record('tabs', at, tabsResult);
+      if (psResult) {
+        this.#record('worktreePs', at, psResult);
+        if (psResult.ok && this.#freshFast(at)) this.#bells.record(psResult.data);
       }
-      await Promise.all(jobs);
+      await terminals;
       this.#pruneBells(at);
       if (readTabs.available) await this.#readChatOptions(at);
     } else if (readState.available && g === 'slow') {
