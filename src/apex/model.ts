@@ -147,6 +147,8 @@ export interface ApexItem {
   waitingMembers: ApexWaitingMember[];
   /** 対応のカードの材料（iss-00080）。A3 の猶予や頂点の状態に関わらず、問いがあれば出す。並びは Dispatch の並び、ask が先。 */
   questions: ApexQuestion[];
+  /** 頂点自身の Orca の未読の判定（iss-00120）。頂点にだけ付ける。 */
+  bell: ApexBell;
 }
 
 export interface UnlinkedAgentItem {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildApexList } from '../../src/apex/build.ts';
+import { emptyExtras } from '../../src/apex/extras.ts';
 import type { ApexItem } from '../../src/apex/model.ts';
 import type { AgentState, StateDocument } from '../../src/state/model.ts';
 import { agent, fact, input, NOW, repo, worktree } from '../inbox/fixture.ts';
@@ -423,4 +424,56 @@ test('iss-00114 T-06: model を足しても判定（status・reasons・group）�
     ({ id, status, reasons, group }) => ({ id, status, reasons, group }),
   );
   assert.deepEqual(after, before);
+});
+
+// --- 頂点のベル（iss-00120 T-04・T-05） ---
+
+const NO_BELL = { known: false, unread: null, sortAt: null };
+
+test('ベル：頂点にだけ bell を付け、配下・チーム・結べないものに付けない。表がなければ不明（T-04）', () => {
+  const agents = [
+    agent('root', { paneKey: 'p-root' }),
+    child('kid', 'p-root'),
+    agent('lost', { parentPaneKey: fact('gone') }),
+  ];
+  const bells = new Map([
+    ['root', { known: true, unread: false, sortAt: 5 }],
+    ['kid', { known: true, unread: true, sortAt: 9 }],
+    ['lost', { known: true, unread: true, sortAt: 9 }],
+  ]);
+  const extras = { ...emptyExtras(), bells };
+  const result = buildApexList({ state: state({ agents }), now: NOW, project: null, extras });
+  assert.deepEqual(result.items[0]?.bell, { known: true, unread: false, sortAt: 5 }, '配下だけの未読は親に伝わらない');
+  const text = JSON.stringify({
+    members: result.items[0]?.members,
+    team: result.items[0]?.team,
+    unlinked: result.unlinked,
+  });
+  assert.ok(!text.includes('"bell"'));
+  assert.deepEqual(build(agents).items[0]?.bell, NO_BELL);
+  const withoutEntry = buildApexList({ state: state({ agents }), now: NOW, project: null, extras: emptyExtras() });
+  assert.deepEqual(withoutEntry.items[0]?.bell, NO_BELL);
+  // 返す値は写し。
+  const item = result.items[0];
+  if (item) item.bell.unread = true;
+  assert.equal(bells.get('root')?.unread, false);
+});
+
+test('ベル：bell は分類・並び・集計を変えない（T-05）', () => {
+  const agents = [
+    agent('a', { state: fact('done'), stateStartedAt: fact(ago(HOUR)) }),
+    agent('b', { state: fact('working') }),
+    agent('c', { state: fact('done'), stateStartedAt: fact(ago(3 * DAY)) }),
+  ];
+  const plain = buildApexList({ state: state({ agents }), now: NOW, project: null });
+  const bells = new Map(agents.map((a, i) => [a.id, { known: true, unread: i !== 1, sortAt: 1000 * (3 - i) }]));
+  const rung = buildApexList({
+    state: state({ agents }),
+    now: NOW,
+    project: null,
+    extras: { ...emptyExtras(), bells },
+  });
+  const strip = (doc: typeof plain) =>
+    JSON.parse(JSON.stringify({ ...doc, items: doc.items.map(({ bell, ...rest }) => rest) }));
+  assert.deepEqual(strip(rung), strip(plain));
 });
