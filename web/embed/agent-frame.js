@@ -23,6 +23,7 @@ import { createWriter } from '../write.js';
 import {
   createMarkdownCache,
   refreshTimes,
+  renderChatLog,
   renderChatRow,
   renderDetail,
   renderDetailMark,
@@ -288,7 +289,6 @@ function renderChat({ stickToEnd }) {
   }
   const note = focusNote();
   const nearEnd = els.scroller.scrollHeight - els.scroller.scrollTop - els.scroller.clientHeight < 48;
-  els.log.replaceChildren();
   if (chat.status === 'connecting') {
     els.chatStatus.textContent = '読み込み中…';
   } else if (chat.status === 'unavailable') {
@@ -308,10 +308,10 @@ function renderChat({ stickToEnd }) {
   approvalRows = new Map(rows.filter((row) => row.kind === 'approval').map((row) => [row.key, row]));
   approvalBoard.prune(new Set(approvalRows.keys()));
   syncUnsettled();
-  for (const row of rows) els.log.append(renderChatRow(document, row, rowOptions(now)));
+  const drawn = renderChatLog(document, els.log, rows, rowOptions(now));
   restoreFocus(note);
   if (stickToEnd || nearEnd) els.scroller.scrollTop = els.scroller.scrollHeight;
-  return { generation: chat.generation, rows: rows.length };
+  return { generation: chat.generation, rows: drawn };
 }
 
 // 質問のカードの押しは、描き直すたびに作り直すので、まとめて受ける。重なった押しは question-view.js の板が捨てる。

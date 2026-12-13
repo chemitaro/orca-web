@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   createMarkdownCache,
   refreshTimes,
+  renderChatLog,
   renderChatRow,
   renderDetail,
   renderDetailMark,
@@ -574,4 +575,28 @@ test('iss-00114 T-08：renderDetailModel は undefined なら空、null は「�
   assert.equal(container.textContent, `${DANGER} · high · fast`);
   renderDetailModel(fakeDocument, container, undefined);
   assert.equal(container.children.length, 0);
+});
+
+test('FQG-004 (b)：会話の欄を描き直し、実際に DOM に足した行の数を返す（描画の証拠の rows）', () => {
+  const log = new FakeElement('div');
+  log.append(new FakeElement('p'));
+  const rows = buildChat([
+    { id: 'm1', role: 'user', at: null, parts: [{ type: 'text', text: 'a' }] },
+    { id: 'm2', role: 'assistant', at: null, parts: [{ type: 'text', text: 'b' }] },
+  ]);
+  assert.ok(rows.length > 0);
+  const drawn = renderChatLog(fakeDocument, log, rows, { now: 0 });
+  assert.equal(log.children.length, rows.length, '前の行を消して描き直す');
+  assert.equal(drawn, log.children.length);
+  assert.ok(drawn > 0);
+  assert.equal(renderChatLog(fakeDocument, log, [], { now: 0 }), 0);
+  assert.equal(log.children.length, 0);
+});
+
+test('FQG-004 (b)：枠の画面の renderChat は、renderChatLog が DOM に足した行の数を証拠の rows にする', () => {
+  const code = readFileSync(new URL('../../web/embed/agent-frame.js', import.meta.url), 'utf8');
+  const body = /function renderChat\(\{ stickToEnd \}\) \{([\s\S]*?)\n\}/.exec(code)?.[1] ?? '';
+  assert.match(body, /const drawn = renderChatLog\(document, els\.log, rows, rowOptions\(now\)\);/);
+  assert.match(body, /return \{ generation: chat\.generation, rows: drawn \};/);
+  assert.doesNotMatch(body, /els\.log\.(append|replaceChildren)\(/);
 });

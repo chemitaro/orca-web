@@ -843,3 +843,43 @@ test('S-FQG-004：子の記録は出来事から証拠を文書に置き、親�
   recorder.note({ type: 'leave' });
   assert.equal(stateOf(), 'expired');
 });
+
+test('FQG-004 (a)：親は子の知らせの中で同期に読むだけで、描き終えたその場で1回送る（一覧の読み直しを待たない）', async () => {
+  class Ev {
+    type: string;
+    constructor(type: string) {
+      this.type = type;
+    }
+  }
+  const sends: unknown[] = [];
+  const childDoc: Record<string, unknown> = { visibilityState: 'visible' };
+  let controller: ReturnType<typeof createActivityController> | null = null;
+  // apexes.js の noteFrame と同じく、iframe 要素の知らせの中で同期に evaluate する。ほかに evaluate を呼ばない。
+  const frame: Record<string, unknown> = {
+    dataset: { agentId: AGENT, compose: 'on' },
+    contentDocument: childDoc,
+    ownerDocument: { defaultView: { Event: Ev } },
+    dispatchEvent: (e: Ev) => {
+      if (e.type === 'orca-web-activity') controller?.evaluate();
+      return true;
+    },
+  };
+  const page = { frame, selectedId: AGENT, memberView: false, doc: list(item()), error: null, visible: true };
+  controller = createActivityController({
+    current: () => page,
+    read: readFrameEvidence,
+    send: async (body: unknown, beforeSend: () => boolean) => {
+      if (beforeSend()) sends.push(body);
+      return { status: 200, body: { ok: true, result: 'submitted' } };
+    },
+  });
+  const recorder = createEvidenceRecorder({ doc: childDoc, win: { frameElement: frame }, agentId: AGENT });
+  controller.frameChanged(frame);
+  recorder.note(connect(1));
+  recorder.note(snapshot(1, 1));
+  await flush();
+  assert.equal(sends.length, 0, '描く前は送らない');
+  recorder.note({ type: 'rendered', generation: 1, rows: 1 });
+  await flush();
+  assert.deepEqual(sends, [{ agentId: AGENT, worktreeId: 'w', sessionKey: KEY, observedSortAt: 10_000 }]);
+});

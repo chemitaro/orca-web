@@ -98,6 +98,20 @@ export function renderDetail(doc, detail) {
 }
 
 /**
+ * 会話の欄を描き直す。前の行を消し、rows の各行を renderChatRow で足す。実際に欄に足した行の数を返す
+ * （開いた頂点の既読の描画の証拠の rows。iss-00122）。
+ */
+export function renderChatLog(doc, log, rows, options = {}) {
+  log.replaceChildren();
+  let drawn = 0;
+  for (const row of rows) {
+    log.append(renderChatRow(doc, row, options));
+    drawn += 1;
+  }
+  return drawn;
+}
+
+/**
  * 会話の1行。open は開いていた折り畳みの key の集合。
  * 質問の行は question-dom.js に任せる。options.question は行からカードの描く物を作る関数（選択・流れ・送れるかを持つ呼び手が渡す。
  * 渡さなければ読むだけの形）、options.onOpenControl はカードが「Orca で開く」の部品を作ったときに呼ぶ。
