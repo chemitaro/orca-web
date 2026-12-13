@@ -34,3 +34,7 @@ ID: "iss-00122"
 ### Phase B S-01
 
 419cb573。開始 fb1ff0fb、Node 24.21.0 で npm run lint（既存 info 1件）、npm test（1496件）、npm run build 成功。T-01 は未実装と不正形の通過で失敗後、node --test test/orca/activity-read.test.ts 2件と npm run lint 成功。偽輸送のみ。git-autocommit の件名は英語、本文は日本語。記録先は担当範囲に従い本報告に集約。
+
+### Phase B S-02
+
+79e0a7fa。T-02・03 は未実装、別所属の重複、不正行、直読時の重複で失敗後、node --test test/state/activity-read.test.ts test/orca/activity-read.test.ts 6件成功。node --test test/state/*.test.ts test/orca/read-state.test.ts 116件、npm run lint、spec-dock scope check iss-00122 成功。偽の口だけを使用。
