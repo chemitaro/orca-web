@@ -7,9 +7,12 @@ import { buildDocument, normalizePage, type TranscriptDocument, type TranscriptM
 
 export type HubErrorCode = TranscriptErrorCode | 'busy';
 
+/** SSE の末尾文書。readStartedAt は読む直前の同じサーバー時計（iss-00122 D-02）。共有でも振り直さない。 */
+export type HubDocument = TranscriptDocument & { readStartedAt: string };
+
 export type TranscriptEvent =
-  | { type: 'snapshot'; document: TranscriptDocument }
-  | { type: 'replacement'; reason: 'session-changed' | 'recovered' | 'rewritten'; document: TranscriptDocument }
+  | { type: 'snapshot'; document: HubDocument }
+  | { type: 'replacement'; reason: 'session-changed' | 'recovered' | 'rewritten'; document: HubDocument }
   | { type: 'appended'; session: { key: string }; items: TranscriptMessage[]; updated: TranscriptMessage[] }
   | { type: 'unavailable'; error: HubErrorCode };
 
@@ -32,7 +35,7 @@ interface Watch {
   target: TranscriptTarget | null;
   resolvedAt: number;
   window: TranscriptMessage[] | null;
-  document: TranscriptDocument | null;
+  document: HubDocument | null;
   error: HubErrorCode | null;
   sent: boolean;
   polling: Promise<void> | null;
@@ -172,6 +175,7 @@ export class TranscriptHub {
       watch.target = resolved.target;
     }
     const target = watch.target;
+    const readStartedAt = new Date(this.#now()).toISOString();
     const read = await this.#reader.read(target, { limit: this.#limit });
     if (this.#watches.get(watch.agentId) !== watch) return;
     if (!read.ok) {
@@ -183,7 +187,10 @@ export class TranscriptHub {
       this.#fail(watch, 'unknown_shape');
       return;
     }
-    const document = buildDocument(target, read.page, messages, new Date(this.#now()));
+    const document: HubDocument = {
+      ...buildDocument(target, read.page, messages, new Date(this.#now())),
+      readStartedAt,
+    };
     const prev = watch.window;
     const prevKey = watch.document?.session.key ?? null;
     const recovered = watch.error !== null;

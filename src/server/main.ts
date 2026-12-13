@@ -1,6 +1,7 @@
 // 起動。設定（環境変数）を読み、Orca の読み取り、機能の確かめ、共有のポーリング、設定のファイル、開く口、会話の読み手と見張りを組み立てて待ち受ける。
 // 待ち受けは 127.0.0.1 と、設定した Tailscale の IP だけ（listen.ts。0.0.0.0 に代えない）。
 // 終了コード：設定の誤りは 2、127.0.0.1 で待ち受けられないときは 1（launchd が起動し直す）、SIGTERM と SIGINT では 0。
+import { createActivityRead } from '../orca/activity-read.ts';
 import { createTranscriptReader } from '../orca/read-transcript.ts';
 import { createSendAdapter } from '../orca/send.ts';
 import { pollerReaders, wireOrca } from '../orca/wiring.ts';
@@ -49,6 +50,7 @@ const send = new SendService({
 let listeners: ListenerSet | null = null;
 // 待ち受けのアドレスごとのサーバーが、1つの処理（とトークン）を共有する。
 const handler = createAppHandler({
+  activityRead: createActivityRead(() => poller.activitySnapshot(), orca.readRpc, orca.activityReadRpc),
   poller,
   send,
   runs: poller,

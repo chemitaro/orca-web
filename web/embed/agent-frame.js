@@ -13,13 +13,17 @@
 // 送る欄・質問・承認のどれかが処理中か結果不明の間は、body に印（unsettled.js）を付け、外の画面が切り替えの前に確かめる（D-04）。
 // `compose=off`（iss-00080 D-03）は送る欄の要素を隠すだけで、送信の状態の読みとカードは今のまま。
 // 親の画面からの下書き（D-04）は draft-receiver.js の口で受け、入力欄に入れるだけで送らない。
+// 開いた頂点の既読（iss-00122 D-02）：今の接続の最初の末尾文書を実際に描き終えたときだけ、描画済みの値を文書の上に置き、
+// 親の iframe 要素へ知らせる（activity-read.js）。本文・トークンは置かない。前のページの読みや再描画は証拠にしない。
 // 文字はすべて textContent で入れる（会話の本文、ツールの出力、題名、送る本文、質問と選択肢は信頼しないデータ）。
 
+import { createEvidenceRecorder, notifyParent } from '../activity-read.js';
 import { createPollLoop } from '../poll-loop.js';
 import { createWriter } from '../write.js';
 import {
   createMarkdownCache,
   refreshTimes,
+  renderChatLog,
   renderChatRow,
   renderDetail,
   renderDetailMark,
@@ -209,6 +213,16 @@ const rowOptions = (now) => ({
   onOpenControl: mountOpen,
 });
 
+/** 描画の証拠（iss-00122）。変われば文書に置き直して親へ知らせる（初めの状態は作ったときに置く）。 */
+const evidenceRecorder = createEvidenceRecorder({ doc: document, win: window, agentId });
+const noteEvidence = (event) => evidenceRecorder.note(event);
+/** renderChat が描いた世代と行数（変換中で描かなければ null）を証拠に渡す。 */
+function noteDrawn(drawn) {
+  if (drawn) noteEvidence({ type: 'rendered', ...drawn });
+}
+window.addEventListener('pagehide', () => noteEvidence({ type: 'leave' }));
+document.addEventListener('visibilitychange', () => notifyParent(window));
+
 /** 変換中（IME）は描き直さない。終わってから描き直す。 */
 let composing = false;
 let deferred = false;
@@ -219,7 +233,7 @@ els.log.addEventListener('compositionend', () => {
   composing = false;
   if (deferred) {
     deferred = false;
-    renderChat({ stickToEnd: false });
+    noteDrawn(renderChat({ stickToEnd: false }));
   }
 });
 
@@ -267,14 +281,14 @@ function renderQuestionRow(key) {
   restoreFocus(note);
 }
 
+/** 会話を描き直す。描いた世代と行数を返す（変換中で描かなければ null）。 */
 function renderChat({ stickToEnd }) {
   if (composing) {
     deferred = true;
-    return;
+    return null;
   }
   const note = focusNote();
   const nearEnd = els.scroller.scrollHeight - els.scroller.scrollTop - els.scroller.clientHeight < 48;
-  els.log.replaceChildren();
   if (chat.status === 'connecting') {
     els.chatStatus.textContent = '読み込み中…';
   } else if (chat.status === 'unavailable') {
@@ -294,9 +308,10 @@ function renderChat({ stickToEnd }) {
   approvalRows = new Map(rows.filter((row) => row.kind === 'approval').map((row) => [row.key, row]));
   approvalBoard.prune(new Set(approvalRows.keys()));
   syncUnsettled();
-  for (const row of rows) els.log.append(renderChatRow(document, row, rowOptions(now)));
+  const drawn = renderChatLog(document, els.log, rows, rowOptions(now));
   restoreFocus(note);
   if (stickToEnd || nearEnd) els.scroller.scrollTop = els.scroller.scrollHeight;
+  return { generation: chat.generation, rows: drawn };
 }
 
 // 質問のカードの押しは、描き直すたびに作り直すので、まとめて受ける。重なった押しは question-view.js の板が捨てる。
@@ -376,27 +391,35 @@ els.log.addEventListener(
   true,
 );
 
-function applyEvent(event) {
+/** 接続 connection の出来事を適用する。証拠を先に進め、描いたら描画を知らせる。 */
+function applyEvent(event, connection) {
   const before = chat;
   chat = reduceChat(chat, event);
-  if (chat !== before) renderChat({ stickToEnd: event.type !== 'appended' });
+  noteEvidence({ type: 'event', connection, event, generation: chat.generation });
+  if (chat !== before) noteDrawn(renderChat({ stickToEnd: event.type !== 'appended' }));
 }
 
 /** 今の会話の接続。止めるときに閉じ、つなぎ直すときに作り直す（いつも1本だけ）。 */
 let source = null;
+let connections = 0;
 function connect() {
   source?.close();
   source = new EventSource(`/api/transcript/events?agent=${encodeURIComponent(agentId)}`);
+  // 出来事は非同期に届くので、作った直後に接続を証拠へ知らせれば先に届くことはない。
+  const connection = ++connections;
+  noteEvidence({ type: 'connect', connection });
   for (const type of ['snapshot', 'replacement', 'appended', 'unavailable']) {
     source.addEventListener(type, (message) => {
+      let event;
       try {
-        applyEvent({ type, ...JSON.parse(message.data) });
+        event = { type, ...JSON.parse(message.data) };
       } catch {
-        applyEvent({ type: 'unavailable', error: 'unknown_shape' });
+        event = { type: 'unavailable', error: 'unknown_shape' };
       }
+      applyEvent(event, connection);
     });
   }
-  source.addEventListener('error', () => applyEvent({ type: 'disconnected' }));
+  source.addEventListener('error', () => applyEvent({ type: 'disconnected' }, connection));
 }
 
 els.older.addEventListener('click', async () => {
@@ -570,6 +593,7 @@ if (!agentId) {
     onPause: () => {
       source?.close();
       source = null;
+      noteEvidence({ type: 'pause' });
       stateLoop.stop();
     },
     onResume: () => {

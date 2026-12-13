@@ -835,3 +835,62 @@ test('ベルは別の worktree に同じ id のエージェントがいれば、
   world.setPs([psW('wt-a', [psA('t:1', seen(5))]), psW('wt-b', [psA('t:1', unread(9))])]);
   assert.deepEqual((await bells())?.get('t:1'), NONE);
 });
+
+test('fast の周回で tabs と worktreePs は両方を読み終えてから同じ時刻で記録し、途中の既読の照合に時刻のずれを見せない（iss-00122 S-06）', async () => {
+  const counting = new CountingReader(await staticReader());
+  const clock = new Clock();
+  const p = poller(counting, clock);
+  p.noteViewer();
+  await p.snapshot();
+  const before = p.activitySnapshot().state.sources;
+  let releasePs: () => void = () => {};
+  const inner = counting.overrides.worktreePs ?? (await staticReader()).worktreePs;
+  counting.overrides.worktreePs = async () => {
+    await new Promise<void>((resolve) => {
+      releasePs = resolve;
+    });
+    return inner();
+  };
+  let tabsDone = false;
+  const innerTabs = (await staticReader()).tabs;
+  counting.overrides.tabs = async () => {
+    const r = await innerTabs();
+    tabsDone = true;
+    return r;
+  };
+  clock.advance(5);
+  p.noteViewer();
+  const ticking = p.tick();
+  while (!tabsDone) await new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  const mid = p.activitySnapshot().state.sources;
+  assert.equal(mid.tabs.fetchedAt, before.tabs.fetchedAt, 'ps を読み終えるまで tabs を記録しない');
+  assert.equal(mid.tabs.fetchedAt, mid.worktreePs.fetchedAt);
+  releasePs();
+  await ticking;
+  const after = p.activitySnapshot().state;
+  assert.equal(after.sources.tabs.fetchedAt, new Date(ms(40) + 5000).toISOString());
+  assert.equal(after.sources.worktreePs.fetchedAt, after.sources.tabs.fetchedAt);
+  assert.equal(after.sources.tabs.stale, false);
+  assert.equal(after.connection.state, 'connected');
+});
+
+test('fast の周回で ps だけ失敗しても、tabs は新しい値、ps は前の値と誤りで、同じ時刻に記録する（iss-00122 S-06）', async () => {
+  const counting = new CountingReader(await staticReader());
+  const clock = new Clock();
+  const p = poller(counting, clock);
+  p.noteViewer();
+  await p.snapshot();
+  counting.overrides.worktreePs = async () => ({ ok: false, error: { kind: 'timeout', message: 'timed out' } });
+  clock.advance(5);
+  p.noteViewer();
+  await p.tick();
+  const doc = p.activitySnapshot().state;
+  const at = new Date(ms(40) + 5000).toISOString();
+  assert.equal(doc.sources.tabs.fetchedAt, at);
+  assert.equal(doc.sources.tabs.lastSuccessAt, at);
+  assert.equal(doc.sources.worktreePs.fetchedAt, at);
+  assert.equal(doc.sources.worktreePs.lastSuccessAt, new Date(ms(40)).toISOString());
+  assert.equal(doc.sources.worktreePs.stale, true);
+  assert.equal(doc.connection.state, 'connected');
+});

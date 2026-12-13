@@ -282,3 +282,40 @@ test('初回の読みが途中なら、複数の購読と tick が同じ結果�
   assert.equal(one.events[0]?.type, 'snapshot');
   hub.close();
 });
+
+test('iss-00122 T-06：snapshot と replacement に読む直前の readStartedAt を添え、共有では振り直さず、appended は形を変えない', async () => {
+  const { reader, hub, advance } = setup();
+  reader.session.set('a', 's1');
+  reader.rows.set('a/s1', [row('m1')]);
+  const read = reader.read.bind(reader);
+  // 長い読み：読み始めから 300ms 後に読み終える。
+  reader.read = async (target) => {
+    const result = await read(target);
+    advance(300);
+    return result;
+  };
+  advance(10_000);
+  const one = collect(hub, 'a');
+  await settle();
+  const first = one.events[0];
+  assert.equal(first?.type, 'snapshot');
+  const doc = first?.type === 'snapshot' ? first.document : null;
+  assert.equal(doc?.readStartedAt, new Date(10_000).toISOString());
+  assert.equal(doc?.readAt, new Date(10_300).toISOString());
+  advance(5_000);
+  const two = collect(hub, 'a');
+  const shared = two.events[0];
+  assert.equal(shared?.type === 'snapshot' && shared.document.readStartedAt, new Date(10_000).toISOString());
+  assert.equal(shared?.type === 'snapshot' && shared.document.readAt, new Date(10_300).toISOString());
+  reader.rows.set('a/s1', [row('m1'), row('m2')]);
+  await hub.tick();
+  const appended = one.events[1];
+  assert.equal(appended?.type, 'appended');
+  assert.deepEqual(Object.keys(appended ?? {}).sort(), ['items', 'session', 'type', 'updated']);
+  reader.rows.set('a/s1', [row('x')]);
+  await hub.tick();
+  const replaced = one.events[2];
+  assert.equal(replaced?.type, 'replacement');
+  assert.equal(replaced?.type === 'replacement' && typeof replaced.document.readStartedAt, 'string');
+  hub.close();
+});

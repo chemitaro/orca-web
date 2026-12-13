@@ -1,4 +1,5 @@
 // 実物の Orca につなぐ組み立て。サーバー（main.ts）と実機の確かめの道具が共有する。
+import { ActivityReadRpc } from './activity-read.ts';
 import { CapabilityCache, probeCapabilities } from './capabilities.ts';
 import { NodeCliRunner } from './cli.ts';
 import { type OpenOutcome, type OpenRequest, OpenService } from './open.ts';
@@ -26,6 +27,7 @@ export interface OrcaWiring {
   openRpc: OpenRpc;
   openCli: OpenOrcaCli;
   sendRpc: SendRpc;
+  activityReadRpc: ActivityReadRpc;
 }
 
 /** 共有のポーリング（StatePoller）に渡す読み手。どれも読む口（ReadOnlyOrcaCli・ReadOnlyRpc）だけを使う。 */
@@ -75,5 +77,15 @@ export function wireOrca(options: { executable: string; userDataDir?: string }):
     return device.ok ? open.open(request, device.device) : device;
   };
   const sendRpc = new SendRpc(rpc);
-  return { open, openFrom, capabilities, readRpc, readCli, openRpc, openCli, sendRpc };
+  return {
+    open,
+    openFrom,
+    capabilities,
+    readRpc,
+    readCli,
+    openRpc,
+    openCli,
+    sendRpc,
+    activityReadRpc: new ActivityReadRpc(rpc),
+  };
 }

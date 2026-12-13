@@ -230,3 +230,55 @@ test('iss-00106 T-04：900px 以上・選んでいないときは3列で右の�
     /els\.sections\.replaceChildren\(\.\.\.renderBoard\(document, boardColumns\(view\.sections\), \{ opened, \.\.\.rowOpenOptions \}\)\);/,
   );
 });
+
+test('iss-00122 T-07・T-09：入口は枠の作り直しで既読の予約を作り直し、一覧・可視性・枠の知らせで確かめ、再送しない送りを1か所だけ使う', () => {
+  const entry = read('apexes.js');
+  assert.match(entry, /from '\.\/activity-read\.js'/);
+  // 送るのは再送しない送り1か所だけで、宛先は既読の口。
+  assert.equal([...entry.matchAll(/writer\.sendOnce\(/g)].length, 1);
+  assert.match(entry, /writer\.sendOnce\(ACTIVITY_PATH, body, beforeSend\)/);
+  assert.equal([...entry.matchAll(/writer\.send\(/g)].length, 1, '開く口は1か所のまま');
+  // 枠が変わったときだけ予約を作り直し、今の iframe 要素の知らせだけを聞く。
+  const note = /function noteFrame\(frame\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
+  assert.match(note, /if \(frame === mountedFrame\) return;/);
+  assert.match(
+    note,
+    /frame\?\.addEventListener\(ACTIVITY_EVENT, \(\) => \{\s*if \(frame === mountedFrame\) activity\.evaluate\(\);/,
+  );
+  // 時間切れで解いた最初の枠だけは予約しない（frameCreated が偽）。
+  assert.match(note, /activity\.frameChanged\(frame, \{ reserve: frame \? restoreHold\.frameCreated\(\) : true \}\);/);
+  assert.match(entry, /addEventListener\('visibilitychange', \(\) => activity\.evaluate\(\)\)/);
+  const pagehide = /addEventListener\('pagehide', \(\) => \{([\s\S]*?)\}\);/.exec(entry)?.[1] ?? '';
+  assert.match(pagehide, /activity\.cancel\(\);/);
+  assert.match(pagehide, /restoreHold\.abandon\(\);/);
+  // 一覧の更新の後に確かめる（予約を補充しない）。
+  const load = /async function load\(isCurrent\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
+  assert.match(load, /restoreHold\.started\(\);/);
+  assert.doesNotMatch(load, /restoreHold\.settled/);
+  // 採用した読みだけを、reduceSelection の後の選びと今回の成功した文書（失敗なら null）で、描く前に見せる。
+  const observe = load.indexOf('restoreHold.observe(next.id, fresh);');
+  assert.ok(observe > load.indexOf('reduceSelection(') && observe < load.indexOf('applySelection(next)'));
+  assert.match(load, /if \(!isCurrent\(\)\) return;\s*lastDoc = doc;\s*fresh = doc;/);
+  assert.match(load, /activity\.evaluate\(\);\s*$/);
+  // 復元の保留の間は枠を作らない。
+  const pane = /function renderPane\(\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
+  const held = pane.indexOf('restoreHold.holding()');
+  const mount = pane.indexOf('noteFrame(mountAgentFrame(');
+  assert.ok(held >= 0 && held < mount, '保留の確かめは枠を作る前');
+  assert.match(entry, /createRestoreHold\(\{\s*target: selection\.id,\s*now: \(\) => Date\.now\(\),/);
+  assert.match(entry, /onTimeout: \(\) => render\(\),/);
+  // 利用者の操作（選び直し・一覧へ戻る・通知・メンバーへの切替と戻り・下書き）はすぐ通常の手順で開く。
+  const change = /function changeSelection\(event\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
+  assert.ok(change.indexOf('restoreHold.discard();') > change.indexOf('mayLeaveFrame('), '取り消したら保留を保つ');
+  assert.ok(
+    change.indexOf('event.id === selection.id) return;') < change.indexOf('restoreHold.discard();'),
+    '同じ行の再クリックは何もしない',
+  );
+  const frame = /function changeFrame\(next\) \{([\s\S]*?)\n\}/.exec(entry)?.[1] ?? '';
+  assert.ok(frame.indexOf('restoreHold.discard();') > frame.indexOf('mayLeaveFrame('));
+  const tell = /cardAction === 'tell'([\s\S]*?)draftSender\.send\(/.exec(entry)?.[1] ?? '';
+  // P-FQG-001：枠がなければ（保留中・pagehide の後）先に作ってから下書きを渡す（振る舞いは activity-read.test.ts）。
+  const ensure = tell.indexOf('ensureDraftFrame(restoreHold, () => mountedFrame !== null, renderPane);');
+  assert.ok(ensure > tell.indexOf('changeFrame(null)'), '下書きは枠を用意してから');
+  assert.ok(ensure >= 0);
+});

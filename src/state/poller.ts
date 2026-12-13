@@ -93,6 +93,7 @@ export interface StatePollerOptions {
 }
 
 interface Snap {
+  activityIncomplete?: boolean;
   data: unknown;
   fetchedAt: number | null;
   lastSuccessAt: number | null;
@@ -290,6 +291,19 @@ export class StatePoller {
     };
   }
 
+  /** 既読の照合だけに使う。正規化で集約される前の行を同時に参照する。 */
+  activitySnapshot() {
+    return {
+      state: this.snapshotSync(),
+      incomplete: [this.#sources.tabs, this.#sources.worktreePs, this.#sources.workers].some(
+        (s) => s.activityIncomplete,
+      ),
+      ps: this.#sources.worktreePs.data as OrcaPsWorktree[] | null,
+      tabs: this.#sources.tabs.data as OrcaTabSnapshot[] | null,
+      workers: this.#sources.workers.data as OrcaWorker[] | null,
+    };
+  }
+
   /** 待たずに、今のキャッシュから正規化する。 */
   snapshotSync(): StateDocument {
     const snap = <T>(name: SourceName): SourceSnapshot<T> => {
@@ -361,6 +375,7 @@ export class StatePoller {
       s.lastSuccessAt = at;
       s.error = null;
       s.truncated = result.truncated;
+      s.activityIncomplete = result.activityIncomplete === true;
     } else {
       s.error = result.error;
     }
@@ -399,19 +414,20 @@ export class StatePoller {
 
     if (g === 'fast') {
       const readTabs = report.features.readTabs;
-      const jobs: Promise<void>[] = [];
-      if (readTabs.available) jobs.push(guard(() => this.#reader.tabs()).then((r) => this.#record('tabs', at, r)));
-      else this.#fail(['tabs', 'chatOptions'], at, unavailable('readTabs', readTabs.missing));
-      if (readState.available) {
-        jobs.push(
-          guard(() => this.#reader.worktreePs()).then((r) => {
-            this.#record('worktreePs', at, r);
-            if (r.ok && this.#freshFast(at)) this.#bells.record(r.data);
-          }),
-        );
-        jobs.push(guard(() => this.#reader.terminals()).then((r) => this.#record('terminals', at, r)));
+      // tabs と worktreePs は両方を読み終えてから同じ時刻で記録する。片方だけ新しい間を作らない（既読の照合。iss-00122 S-06）。
+      const tabs = readTabs.available ? guard(() => this.#reader.tabs()) : null;
+      if (!readTabs.available) this.#fail(['tabs', 'chatOptions'], at, unavailable('readTabs', readTabs.missing));
+      const ps = readState.available ? guard(() => this.#reader.worktreePs()) : null;
+      const terminals = readState.available
+        ? guard(() => this.#reader.terminals()).then((r) => this.#record('terminals', at, r))
+        : null;
+      const [tabsResult, psResult] = await Promise.all([tabs, ps]);
+      if (tabsResult) this.#record('tabs', at, tabsResult);
+      if (psResult) {
+        this.#record('worktreePs', at, psResult);
+        if (psResult.ok && this.#freshFast(at)) this.#bells.record(psResult.data);
       }
-      await Promise.all(jobs);
+      await terminals;
       this.#pruneBells(at);
       if (readTabs.available) await this.#readChatOptions(at);
     } else if (readState.available && g === 'slow') {

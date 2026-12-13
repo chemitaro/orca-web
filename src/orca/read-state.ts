@@ -4,6 +4,7 @@
 // 読む口は ReadOnlyOrcaCli と ReadOnlyRpc だけ。ページは最後まで読む。
 import type { CliOutcome, ReadOnlyOrcaCli } from './orca-cli.ts';
 import { clip } from './orca-cli.ts';
+import { sessionKey } from './read-transcript.ts';
 import type { RpcTransport } from './rpc.ts';
 
 export type SourceName =
@@ -37,7 +38,9 @@ export interface SourceError {
   message: string;
 }
 
-export type SourceRead<T> = { ok: true; data: T; truncated: boolean } | { ok: false; error: SourceError };
+export type SourceRead<T> =
+  | { ok: true; data: T; truncated: boolean; activityIncomplete?: boolean }
+  | { ok: false; error: SourceError };
 
 export interface OrcaRepo {
   id: string;
@@ -142,6 +145,7 @@ export interface OrcaAgentStatus {
 }
 
 export interface OrcaTab {
+  activitySessionKey?: string | null;
   type: string;
   id: string | null;
   parentTabId: string | null;
@@ -384,7 +388,14 @@ function pickAgentStatus(v: unknown): OrcaAgentStatus | null {
 
 function pickTab(r: Rec): OrcaTab {
   const chat = rec(r.chatStatus);
+  const status = rec(r.agentStatus);
+  const type = str(status?.agentType) ?? str(r.launchAgent);
+  const session = str(rec(status?.providerSession)?.id);
+  const pane = str(r.parentTabId) && str(r.leafId) ? `${r.parentTabId}:${r.leafId}` : null;
   return {
+    ...(r.type === 'terminal' && type && session && pane
+      ? { activitySessionKey: sessionKey(pane, 'nativeChat', type, session) }
+      : {}),
     type: str(r.type) ?? 'unknown',
     id: str(r.id),
     parentTabId: str(r.parentTabId),
@@ -458,6 +469,63 @@ function pickLaunchValues(v: unknown): OrcaLaunchValues | null {
 
 const notNull = <T>(v: T | null): v is T => v !== null;
 
+// 通常の読みでは不正行を落として表示を続ける。既読の照合では一覧全体を必要とする。
+const identifier = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+const optionalId = (v: unknown) => v == null || identifier(v);
+function completeTab(t: unknown) {
+  if (!isRecord(t) || !identifier(t.type)) return false;
+  if (t.type === 'agent-session') return identifier(t.id) && identifier(t.sessionId);
+  if (t.type !== 'terminal') return true;
+  const status = t.agentStatus;
+  if (status != null && !isRecord(status)) return false;
+  const role = rec(status)?.orchestration;
+  return (
+    optionalId(t.id) &&
+    optionalId(t.parentTabId) &&
+    optionalId(t.leafId) &&
+    optionalId(t.terminal) &&
+    optionalId(rec(status)?.paneKey) &&
+    (role == null || (isRecord(role) && optionalId(role.parentPaneKey) && optionalId(role.dispatchId)))
+  );
+}
+export function projectTabs(result: unknown): SourceRead<OrcaTabSnapshot[]> {
+  if (!isRecord(result) || !Array.isArray(result.snapshots)) return shapeError('session.tabs.listAll');
+  const complete = result.snapshots.every(
+    (s) => isRecord(s) && identifier(s.worktree) && Array.isArray(s.tabs) && s.tabs.every(completeTab),
+  );
+  const data = records(result.snapshots)
+    .map((s): OrcaTabSnapshot | null => {
+      const worktreeId = str(s.worktree);
+      return worktreeId ? { worktreeId, tabs: records(s.tabs).map(pickTab) } : null;
+    })
+    .filter(notNull);
+  return {
+    ok: true,
+    data,
+    truncated: false,
+    ...(!complete || result.truncated === true ? { activityIncomplete: true } : {}),
+  };
+}
+function completePs(w: unknown) {
+  return (
+    isRecord(w) &&
+    identifier(w.worktreeId) &&
+    Array.isArray(w.agents) &&
+    w.agents.every((a: unknown) => isRecord(a) && identifier(a.paneKey) && optionalId(a.parentPaneKey))
+  );
+}
+function completeWorker(w: unknown) {
+  return (
+    isRecord(w) &&
+    identifier(w.dispatchId) &&
+    optionalId(w.agentTerminalHandle) &&
+    (w.resource == null ||
+      (isRecord(w.resource) &&
+        optionalId(w.resource.endpointIncarnation) &&
+        w.resource.endpointIncarnation !== STRUCTURED_INCARNATION))
+  );
+}
+
 export function createStateReader(cli: ReadOnlyOrcaCli, rpc: RpcTransport): StateReader {
   /** カーソルのない一覧。truncated なら totalCount まで上限を上げて1回だけ読み直す。 */
   async function limited<T>(command: string[], key: string, pick: (r: Rec) => T | null): Promise<SourceRead<T[]>> {
@@ -472,7 +540,16 @@ export function createStateReader(cli: ReadOnlyOrcaCli, rpc: RpcTransport): Stat
         limit = Math.min(total, MAX_LIMIT);
         continue;
       }
-      return { ok: true, data: records(o.result[key]).map(pick).filter(notNull), truncated };
+      const rows = o.result[key] as unknown[];
+      const incomplete =
+        command[1] === 'ps' &&
+        (!rows.every(completePs) || o.result.truncated !== false || (total !== null && total > rows.length));
+      return {
+        ok: true,
+        data: records(rows).map(pick).filter(notNull),
+        truncated,
+        ...(incomplete ? { activityIncomplete: true } : {}),
+      };
     }
   }
 
@@ -484,6 +561,11 @@ export function createStateReader(cli: ReadOnlyOrcaCli, rpc: RpcTransport): Stat
     next: (result: Rec) => string | null,
   ): Promise<SourceRead<T[]>> {
     const items: T[] = [];
+    let incomplete = false;
+    // worker-list：どのページかで分かった総件数の最大と、全ページの一意な dispatchId（D-05）。重なりは確認不能。
+    const dispatches = new Set<unknown>();
+    let duplicated = false;
+    let knownTotal: number | null = null;
     const seen = new Set<string>();
     let cursor: string | null = null;
     for (let page = 0; page < MAX_PAGES; page++) {
@@ -493,7 +575,27 @@ export function createStateReader(cli: ReadOnlyOrcaCli, rpc: RpcTransport): Stat
       if (!isRecord(o.result) || !Array.isArray(o.result[key])) return shapeError(command.join(' '));
       items.push(...records(o.result[key]).map(pick).filter(notNull));
       cursor = next(o.result);
-      if (cursor === null) return { ok: true, data: items, truncated: false };
+      if (key === 'workers') {
+        const meta = rec(o.result.page);
+        const total = num(meta?.total);
+        for (const w of o.result[key] as unknown[]) {
+          const id = isRecord(w) ? w.dispatchId : undefined;
+          if (dispatches.has(id)) duplicated = true;
+          dispatches.add(id);
+        }
+        if (total !== null) knownTotal = Math.max(knownTotal ?? total, total);
+        if (
+          !(o.result[key] as unknown[]).every(completeWorker) ||
+          typeof meta?.hasMore !== 'boolean' ||
+          (meta.hasMore && !identifier(cursor)) ||
+          o.result.truncated === true ||
+          duplicated ||
+          (!meta.hasMore && knownTotal !== null && knownTotal > dispatches.size)
+        )
+          incomplete = true;
+      }
+      if (cursor === null)
+        return { ok: true, data: items, truncated: false, ...(incomplete ? { activityIncomplete: true } : {}) };
       if (seen.has(cursor)) break;
       seen.add(cursor);
     }
@@ -518,14 +620,7 @@ export function createStateReader(cli: ReadOnlyOrcaCli, rpc: RpcTransport): Stat
           error: { kind: o.kind, message: clip(o.code ? `${o.code}: ${o.message}` : o.message, 300) },
         };
       }
-      if (!isRecord(o.result) || !Array.isArray(o.result.snapshots)) return shapeError('session.tabs.listAll');
-      const data = records(o.result.snapshots)
-        .map((s): OrcaTabSnapshot | null => {
-          const worktreeId = str(s.worktree);
-          return worktreeId ? { worktreeId, tabs: records(s.tabs).map(pickTab) } : null;
-        })
-        .filter(notNull);
-      return { ok: true, data, truncated: false };
+      return projectTabs(o.result);
     },
     runs: () =>
       paged(
