@@ -14,6 +14,7 @@ import type { ChatOptionsReader, ChatOptionsResult } from '../orca/read-chat-opt
 import type { MailReader } from '../orca/read-mail.ts';
 import type {
   OrcaLaunch,
+  OrcaPsWorktree,
   OrcaRun,
   OrcaTabSnapshot,
   OrcaTask,
@@ -25,6 +26,7 @@ import type {
 } from '../orca/read-state.ts';
 import { SOURCE_NAMES } from '../orca/read-state.ts';
 import type { ThreadReader } from '../orca/read-threads.ts';
+import { BellMemory } from './bells.ts';
 import { ChatOptionsCache, type ChatSession } from './chat-options-cache.ts';
 import type { Connection, StateDocument } from './model.ts';
 import {
@@ -133,6 +135,8 @@ export class StatePoller {
   readonly #threadReader: ThreadReader | undefined;
   readonly #chatOptionsReader: ChatOptionsReader | undefined;
   readonly #chatOptions = new ChatOptionsCache();
+  /** 頂点のベルの判定の記憶（iss-00120 D-02）。 */
+  readonly #bells = new BellMemory();
   /** 最後の orchestration の読みの世代で読んだ、やり取りと門（iss-00098 D-02）。読むたびに置き換える。 */
   #threads = new Map<string, RunThreadsExtra>();
   #gates = new Map<string, RunGatesExtra>();
@@ -231,14 +235,21 @@ export class StatePoller {
   /** snapshot() と同じ文書に、頂点の一覧のための内部の値と読みの世代を添える。`/api/state` は使わない。 */
   async snapshotWithExtras(): Promise<StateWithExtras> {
     await this.snapshot();
+    const state = this.snapshotSync();
     return {
-      state: this.snapshotSync(),
+      state,
       extras: buildOrchestrationExtras({
         runs: this.#sources.runs.data as OrcaRun[] | null,
         tasks: this.#sources.tasks.data as OrcaTask[] | null,
         workers: this.#sources.workers.data as OrcaWorker[] | null,
         threads: this.#threads,
         gates: this.#gates,
+        bells: this.#bells.resolve({
+          agents: state.agents,
+          ps: this.#sources.worktreePs.data as OrcaPsWorktree[] | null,
+          psFresh: !state.sources.worktreePs.stale,
+          tabs: this.#sources.tabs.data as OrcaTabSnapshot[] | null,
+        }),
       }),
       generation: this.#generation,
     };
@@ -392,10 +403,16 @@ export class StatePoller {
       if (readTabs.available) jobs.push(guard(() => this.#reader.tabs()).then((r) => this.#record('tabs', at, r)));
       else this.#fail(['tabs', 'chatOptions'], at, unavailable('readTabs', readTabs.missing));
       if (readState.available) {
-        jobs.push(guard(() => this.#reader.worktreePs()).then((r) => this.#record('worktreePs', at, r)));
+        jobs.push(
+          guard(() => this.#reader.worktreePs()).then((r) => {
+            this.#record('worktreePs', at, r);
+            if (r.ok) this.#bells.record(r.data);
+          }),
+        );
         jobs.push(guard(() => this.#reader.terminals()).then((r) => this.#record('terminals', at, r)));
       }
       await Promise.all(jobs);
+      this.#pruneBells(at);
       if (readTabs.available) await this.#readChatOptions(at);
     } else if (readState.available && g === 'slow') {
       await Promise.all([
@@ -417,6 +434,14 @@ export class StatePoller {
       allFailed && firstError
         ? { state: 'unreachable', reason: `${firstError.kind}: ${firstError.message}`, checkedAt }
         : { state: 'connected', reason: null, checkedAt };
+  }
+
+  /** この周回で ps と tabs の両方を全件読めたときだけ、両方から消えた鍵のベルの記憶を捨てる（iss-00120 D-02）。 */
+  #pruneBells(at: number): void {
+    const full = (s: Snap) => s.fetchedAt === at && s.lastSuccessAt === at && s.error === null && !s.truncated;
+    const ps = this.#sources.worktreePs;
+    const tabs = this.#sources.tabs;
+    if (full(ps) && full(tabs)) this.#bells.prune(ps.data as OrcaPsWorktree[], tabs.data as OrcaTabSnapshot[]);
   }
 
   /**
