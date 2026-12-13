@@ -60,13 +60,13 @@ design: {
 			新設 src/orca/activity-read.ts に処理と ActivityReadRpc を置き、src/orca/wiring.ts の wireOrca で UnixSocketRpc を包む。src/server/main.ts が読み取り口・同期参照・専用の門を組み立て、全リスナー共通の処理を注入。ReadOnlyRpc、OpenRpc、SendRpc の許可を変えない。
 			門は agentActivity.setRead と {paneKeys:[照合済みの空白だけでない文字列1件],read:true,upToTimestamp:observedSortAt} だけ。型・数・鍵を実行時に検査し、新しい配列と物に組み直して渡す。余分な鍵、別 method、read=false、複数、時刻なし、負数・小数・非有限・非安全整数は輸送前に拒否。任意の envelope や options を受けず、時間切れは固定15秒。再送・代替 CLI なし。
 			setRead の orca-error の code が method_not_found ならプロセス内で以後の要求を止める。applied=true 以外の成功形、他のエラー・例外・時間切れは unconfirmed。試みた RPC ごとにアプリの標準エラーへ JSON 1行、agentId（端末では paneKey と同値になり得るため全種類で sha256 の仮名）、sortAt、result（submitted、unsupported、unconfirmed）のみ。ログ失敗を再試行の契機にしない。拒否した入力は記録しない。会話、パス、識別子の原文、認証情報、Orca のエラー文は残さない。応答やログを既読の証にせず、通常の worktree ps → bell → 一覧更新だけで点を変える。
-			AGENTS.md の許可・実機検証・画面と README.md の既読の説明を更新する。I5 では計画の隔離条件を満たしたときだけ実機の作用を観測する。
+			AGENTS.md の許可・実機検証・画面と README.md の既読の説明を更新する。I5 では計画の隔離条件の下で、送信の対象・上限・回数と会話の末尾を照合し、既読と別対象・worktree の旗への影響を ps で判定する。OS 通知、Orca の完了の点、別の検証用端末での表示はマージ前に本人が目視する。
 			"""
 	}
 }
 compatibility: "既存の一覧・状態の応答と操作を維持する。古い画面・古いサーバー・描画の証拠なしでは表示だけ。作業場所全体への worktree.set は作用が広く、ローカルの既読管理は Orca とずれるため採用しない。"
 risks: [
-	"orchestration の周回が長引くと workers の最終成功から30秒を一時的に超え、workers.stale で正当な要求も unavailable になり得る。85f838e 後の測定では0回。worker の誤認を防ぐため新しさの条件を維持し、次の周回を待つ再照合も再送もしない。",
+	"orchestration の周回が長引くと workers の最終成功から30秒を一時的に超え、workers.stale で正当な要求も unavailable になり得る。S-06 の 85f838e での再測定では0回、Phase C の追加観測（2de588a）では3回中1回。構造化 Chat で書き込みは0回、その後に新しいタブで開き直すと既読になった。同じページで同じ未読を選び直しても再試行しない。worker の誤認を防ぐため新しさの条件を維持し、次の周回を待つ再照合も再送もしない。",
 	"readAt と読み始めは内容到達の代用。記録の遅れは I5 で測る。2秒未満で開いた場合は意図的に見送る。",
 	"最後の読みと送信は不可分にできない。取得間隔内の役割変更、同じ時刻の別ターン、同じ返答を他端末で手動で未読に戻す競合を完全には識別できない。Orca の窓が応答しない場合の marks、通知の取り下げ、旗への影響は実測と区別する。",
 ]
