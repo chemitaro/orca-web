@@ -3,6 +3,7 @@
 // すべての要求で Host を selfHosts と完全一致で確かめる（DNS の付け替えへの守り）。読み取りの CORS は許したオリジンにだけ返す。
 // 書き込み（項目の選択の保存と開く口）は、同じオリジンの JSON と、/api/token が出した短期のトークンを要する。書き込みに CORS は付けない。
 // 会話の API（/api/transcript、/api/transcript/events）は同じオリジンだけに読ませ、CORS を付けない（画面は orca-web のオリジンの iframe の中から読む）。
+
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import { ApexVerdictMemo } from '../apex/memo.ts';
 import { BundleOwners } from '../apex/owners.ts';
 import { buildInbox } from '../inbox/classify.ts';
 import type { InboxInputs } from '../inbox/model.ts';
+import type { ActivityRequest, ActivityResult } from '../orca/activity-read.ts';
 import type { OpenErrorCode, OpenOutcome, OpenRequest } from '../orca/open.ts';
 import type { TranscriptErrorCode, TranscriptReader } from '../orca/read-transcript.ts';
 import { buildRunList, buildRunTree, type RunBundleInput } from '../runs/tree.ts';
@@ -34,6 +36,7 @@ export interface StateSource {
 }
 
 export interface AppOptions {
+  activityRead?: (request: ActivityRequest) => Promise<ActivityResult>;
   /** 送信のサービス。答えの口（answerIntent・answerConfirm、approvalIntent・approvalConfirm）がなければ、その道は unreachable を返す。 */
   send?: Pick<SendService, 'status' | 'intent' | 'confirm' | 'check'> &
     Partial<Pick<SendService, 'answerIntent' | 'answerConfirm' | 'approvalIntent' | 'approvalConfirm'>>;
@@ -257,6 +260,31 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<string | null
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseActivityRequest(raw: string | null): ActivityRequest | null {
+  if (raw === null) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(value) || Object.keys(value).length !== 4) return null;
+  const { agentId, worktreeId, sessionKey, observedSortAt } = value;
+  if (
+    typeof agentId !== 'string' ||
+    !agentId.trim() ||
+    typeof worktreeId !== 'string' ||
+    !worktreeId.trim() ||
+    typeof sessionKey !== 'string' ||
+    !/^[a-f0-9]{16}$/.test(sessionKey) ||
+    typeof observedSortAt !== 'number' ||
+    !Number.isSafeInteger(observedSortAt) ||
+    observedSortAt < 0
+  )
+    return null;
+  return { agentId, worktreeId, sessionKey, observedSortAt };
 }
 
 const isBoundedText = (value: unknown, max: number): value is string =>
@@ -904,6 +932,17 @@ export function createAppHandler(options: AppOptions = {}): (req: IncomingMessag
       }
       if (pathname === '/api/settings/fields') {
         await handleSettings(req, res);
+        return;
+      }
+      if (pathname === '/api/activity/read') {
+        if (!guardWrite(req, res, 'POST')) return;
+        const raw = await readBody(req, 16 * 1024);
+        const request = parseActivityRequest(raw);
+        if (!request || req.url?.includes('?')) return sendError(res, 400, 'invalid_request');
+        const result = (await options.activityRead?.(request)) ?? 'unavailable';
+        if (result === 'submitted') sendJson(res, 200, { ok: true, result });
+        else
+          sendError(res, { target_changed: 409, unavailable: 503, unsupported: 501, unconfirmed: 502 }[result], result);
         return;
       }
       if (pathname === '/api/open') {

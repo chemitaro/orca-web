@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { structuredPaneKey, terminalTabIdentity } from '../state/normalize.ts';
 import type { StatePoller } from '../state/poller.ts';
 import { type OrcaTab, type OrcaTabSnapshot, projectTabs } from './read-state.ts';
@@ -164,4 +165,45 @@ function target({ state, ps, tabs, workers, incomplete }: ReturnType<Snapshot>, 
   )
     return 'target_changed';
   return { paneKey, tab };
+}
+
+export function createActivityRead(
+  snapshot: Snapshot,
+  read: ReadOnlyRpc,
+  rpc: Pick<ActivityReadRpc, 'call'>,
+  log: (line: string) => void = console.error,
+) {
+  let unsupported = false;
+  return async (request: ActivityRequest): Promise<ActivityResult> => {
+    if (unsupported) return 'unsupported';
+    return withActivityTarget(request, snapshot, read, async (pane) => {
+      // 他の要求が直読待ちの間に非対応を確定した場合もここで止める。
+      if (unsupported) return 'unsupported';
+      const sortAt = request.observedSortAt;
+      let result: ActivityResult = 'unconfirmed';
+      try {
+        const reply = await rpc.call('agentActivity.setRead', { paneKeys: [pane], read: true, upToTimestamp: sortAt });
+        if (!reply.ok && reply.kind === 'orca-error' && reply.code === 'method_not_found') {
+          unsupported = true;
+          result = 'unsupported';
+        } else if (
+          reply.ok &&
+          reply.result !== null &&
+          typeof reply.result === 'object' &&
+          !Array.isArray(reply.result) &&
+          'applied' in reply.result &&
+          reply.result.applied === true
+        )
+          result = 'submitted';
+      } catch {
+        // 送出の有無が分からないため再送しない。
+      }
+      try {
+        log(JSON.stringify({ agentId: createHash('sha256').update(request.agentId).digest('hex'), sortAt, result }));
+      } catch {
+        // 記録の失敗は送出結果に影響させない。
+      }
+      return result;
+    });
+  };
 }
