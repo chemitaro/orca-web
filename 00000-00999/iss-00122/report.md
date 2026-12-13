@@ -30,3 +30,7 @@ ID: "iss-00122"
 - 第2回は同じセッションを再開し、Opus 5.5 / high（`round-2.json`）と GPT-6.3 Astra / high（`secondary/round-2.json`）がともに合格。両方の `round-2.check.json` で valid、pass、各 P0=0、P1=0、P2=1、P3=0。文書の固定値と作業ツリーの一致を再確認した。
 - 両回とも Gemini 未取得。固定した main で正本が Git 管理外のため、gemini-lane.md §3・5 に従い送信しなかった。
 - 残る P2 は、fast 周回の途中に限り正当な要求も拒否され得ること、I5 の時刻差だけでは会話記録の遅れと閲覧開始までの時間を区別できないこと。実装判断を要する未解決の問いはない。次は Phase B の S-01。I5 の検証先とマージ直前の本人確認は統括が手配する。
+
+### Phase B S-01
+
+419cb573。開始 fb1ff0fb、Node 24.21.0 で npm run lint（既存 info 1件）、npm test（1496件）、npm run build 成功。T-01 は未実装と不正形の通過で失敗後、node --test test/orca/activity-read.test.ts 2件と npm run lint 成功。偽輸送のみ。git-autocommit の件名は英語、本文は日本語。記録先は担当範囲に従い本報告に集約。

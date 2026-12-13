@@ -2,7 +2,7 @@ package spec
 
 goal: "指揮の画面で開いた頂点の既読を、別の通知を消さずに Orca と共有する。"
 steps: {
-	"S-01": {title: "決めた形の既読だけを一度通す門を作る", realizes: ["R-04", "F-03"], status: "todo", session: "impl"}
+	"S-01": {title: "決めた形の既読だけを一度通す門を作る", realizes: ["R-04", "F-03"], status: "done", session: "impl"}
 	"S-02": {title: "共有状態と直読したタブで送ってよい一人を決める", realizes: ["R-03", "F-02"], status: "todo", after: ["S-01"], session: "impl"}
 	"S-03": {title: "保護した HTTP から門までを接続し結果を限定する", realizes: ["R-03", "R-04", "F-02", "F-03"], status: "todo", after: ["S-02"], session: "impl"}
 	"S-04": {title: "末尾の読みと枠での実描画を識別できるようにする", realizes: ["R-02", "F-01"], status: "todo", after: ["S-03"], session: "ui"}
