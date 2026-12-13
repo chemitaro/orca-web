@@ -151,6 +151,7 @@ const STATIC_FILES: Readonly<
   '/project.js': { file: 'project.js', type: 'text/javascript; charset=utf-8' },
   '/runs-view.js': { file: 'runs-view.js', type: 'text/javascript; charset=utf-8' },
   '/runs-dom.js': { file: 'runs-dom.js', type: 'text/javascript; charset=utf-8' },
+  '/activity-read.js': { file: 'activity-read.js', type: 'text/javascript; charset=utf-8' },
   '/poll-loop.js': { file: 'poll-loop.js', type: 'text/javascript; charset=utf-8' },
   '/apexes': { file: 'apexes.html', type: 'text/html; charset=utf-8', page: 'index' },
   '/apexes.js': { file: 'apexes.js', type: 'text/javascript; charset=utf-8' },
