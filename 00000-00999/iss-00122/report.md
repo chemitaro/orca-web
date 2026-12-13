@@ -15,3 +15,18 @@ ID: "iss-00122"
 ## Verification
 
 ## Residual Risks / Follow-ups
+
+## レビュー記録
+
+2026-12-13 Phase A 合格。基点は main `fb1ff0fb13485a976fffb614f5f4ce17a0f22a81`。仕様作成のみ。実装・実機受け入れは未実施。
+
+| 正本 | 合格時の SHA-256 |
+|---|---|
+| requirement.cue | `047772a8b7af55ecf175790843f4680e7d73994ee0657d3ec1fb6562c68b2f74` |
+| design.cue | `342666b17d86c9ba40541d7f09ff700d73ae798cd68147d34df48e7e975ae5ec` |
+| plan.cue | `c7e150cbf5561eaae9d5b3af100bada7a737f504fa1ab63696796c7dc2abfc12` |
+
+- `spec-dock scope check iss-00122` はエラー・警告とも0件。証跡は main チェックアウトの `.workbench/spec-review/iss-00122/`。第1回は主合格、副 P1 が1件。AC3 と D-02 の時刻判定をそろえ、T-06 に境界例を追加した。詳細は `review-response.md`。
+- 第2回は同じセッションを再開し、Opus 5.5 / high（`round-2.json`）と GPT-6.3 Astra / high（`secondary/round-2.json`）がともに合格。両方の `round-2.check.json` で valid、pass、各 P0=0、P1=0、P2=1、P3=0。文書の固定値と作業ツリーの一致を再確認した。
+- 両回とも Gemini 未取得。固定した main で正本が Git 管理外のため、gemini-lane.md §3・5 に従い送信しなかった。
+- 残る P2 は、fast 周回の途中に限り正当な要求も拒否され得ること、I5 の時刻差だけでは会話記録の遅れと閲覧開始までの時間を区別できないこと。実装判断を要する未解決の問いはない。次は Phase B の S-01。I5 の検証先とマージ直前の本人確認は統括が手配する。
