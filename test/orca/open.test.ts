@@ -613,3 +613,295 @@ test('host の成功で1回だけ raise を呼び raised を入れ、false や�
   assert.equal((await second.service.open({ worktree: WT }, 'host')).ok, false);
   assert.equal(calls, 0);
 });
+
+// --- iss-00124 S-05：一覧にない Bot の folder の既存 Chat を、ps とタブで照合して開く（T-05） ---
+
+const FOLDER = 'folder:00000000-0000-4000-8000-000000000001';
+const SESSION = 'session-1';
+const CHAT_TAB_ID = `agent-session:${SESSION}`;
+const CHAT_AGENT = `chat:${CHAT_TAB_ID}`;
+
+const psList = (rows: Record<string, unknown>[], extra: Record<string, unknown> = {}) =>
+  cliOk(['worktree', 'ps', '--limit', '1000', '--json'], {
+    worktrees: rows,
+    totalCount: rows.length,
+    truncated: false,
+    ...extra,
+  });
+const homeRow = (patch: Record<string, unknown> = {}) => ({
+  worktreeId: FOLDER,
+  workspaceKind: 'folder-workspace',
+  botHome: true,
+  bot: 'Alpha',
+  ...patch,
+});
+const otherRow = { worktreeId: WT, workspaceKind: 'git' };
+const folderTab = (patch: Record<string, unknown> = {}) => ({
+  type: 'agent-session',
+  id: CHAT_TAB_ID,
+  sessionId: SESSION,
+  isActive: false,
+  ...patch,
+});
+const folderTabs = (tabs: unknown[], runtimeId = RT): RpcExchangeRecord => ({
+  method: 'session.tabs.list',
+  params: { worktree: `id:${FOLDER}` },
+  chunks: [frame({ worktree: FOLDER, activeTabId: null, tabs }, runtimeId)],
+  end: 'close',
+});
+const folderActivate = (
+  navigation: 'host' | 'clients' = 'host',
+  chunks: string[] = [frame({ worktreeId: FOLDER, activated: true })],
+): RpcExchangeRecord => ({
+  method: 'worktree.activate',
+  params: { worktree: `id:${FOLDER}`, navigation },
+  chunks,
+  end: 'close',
+});
+const folderSelect = (navigation: 'host' | 'clients' = 'host', chunks: string[] = [frame({})]): RpcExchangeRecord => ({
+  method: 'session.tabs.activate',
+  params: { worktree: `id:${FOLDER}`, tabId: CHAT_TAB_ID, navigation, intent: 'user' },
+  chunks,
+  end: 'close',
+});
+
+test('host と client：一覧にない Bot の folder は ps と tabs で一意に確かめ、worktree.activate の後に指定の Chat を1回ずつ選ぶ', async () => {
+  for (const navigation of ['host', 'clients'] as const) {
+    let raised = 0;
+    const { service, runner, transport, writes } = setup(
+      [worktreeList(), psList([otherRow, homeRow()])],
+      [
+        folderTabs([folderTab({ id: 'agent-session:other', sessionId: 'other' }), folderTab()]),
+        folderActivate(navigation),
+        folderSelect(navigation),
+      ],
+      report(),
+      {
+        raise: async () => {
+          raised++;
+          return true;
+        },
+      },
+    );
+    const outcome = await service.open(
+      { worktree: FOLDER, agent: CHAT_AGENT },
+      navigation === 'host' ? 'host' : 'client',
+    );
+    assert.equal(outcome.ok, true, navigation);
+    assert.equal(outcome.ok && outcome.route, 'tab-activate');
+    assert.equal(outcome.ok && outcome.requestedAgentFound, true);
+    assert.equal(outcome.ok && outcome.worktreeId, FOLDER);
+    assert.equal(outcome.ok && outcome.screen, 'unverified');
+    assert.deepEqual(writes(), ['worktree.activate', 'session.tabs.activate']);
+    assert.deepEqual(
+      transport.calls.map((c) => c.method),
+      ['session.tabs.list', 'worktree.activate', 'session.tabs.activate'],
+    );
+    assert.deepEqual(runner.calls, [
+      ['worktree', 'list', '--json'],
+      ['worktree', 'ps', '--limit', '1000', '--json'],
+    ]);
+    assert.equal(raised, navigation === 'host' ? 1 : 0);
+  }
+});
+
+test('画面の行の開く先（openTargetOf）をそのまま開く口に渡せる', async () => {
+  const { openTargetOf } = await import('../../web/apexes-view.js');
+  const target = openTargetOf({ id: CHAT_AGENT, worktreeId: FOLDER });
+  assert.deepEqual(target, { worktree: FOLDER, agent: CHAT_AGENT });
+  const { service, writes } = setup(
+    [worktreeList(), psList([homeRow()])],
+    [folderTabs([folderTab()]), folderActivate(), folderSelect()],
+  );
+  const outcome = await service.open(target);
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(writes(), ['worktree.activate', 'session.tabs.activate']);
+});
+
+test('Orca 本体が folder の切替を拒めば成功にせず、タブの選択を送らない。後段の失敗・時間切れも送り直さない', async () => {
+  const rejections: { chunks: string[]; error: string }[] = [
+    { chunks: [errorFrame('selector_not_found', 'selector_not_found')], error: 'target_gone' },
+    { chunks: [errorFrame('invalid_argument', 'not a git worktree')], error: 'orca_error' },
+    { chunks: [errorFrame('method_not_found', 'method_not_found')], error: 'unsupported' },
+    { chunks: [], error: 'unconfirmed' },
+  ];
+  for (const r of rejections) {
+    const { service, writes } = setup(
+      [worktreeList(), psList([homeRow()])],
+      [folderTabs([folderTab()]), folderActivate('host', r.chunks)],
+    );
+    const outcome = await service.open({ worktree: FOLDER, agent: CHAT_AGENT });
+    assert.equal(outcome.ok, false);
+    assert.equal(!outcome.ok && outcome.error, r.error);
+    assert.equal(!outcome.ok && outcome.route, 'worktree-activate');
+    assert.equal(!outcome.ok && outcome.worktreeShown, undefined);
+    assert.deepEqual(writes(), ['worktree.activate']);
+  }
+  for (const [chunks, error] of [
+    [[errorFrame('tab_not_found', 'tab_not_found')], 'target_gone'],
+    [[], 'unconfirmed'],
+  ] as const) {
+    const { service, writes } = setup(
+      [worktreeList(), psList([homeRow()])],
+      [folderTabs([folderTab()]), folderActivate(), folderSelect('host', [...chunks])],
+    );
+    const outcome = await service.open({ worktree: FOLDER, agent: CHAT_AGENT });
+    assert.equal(!outcome.ok && outcome.error, error);
+    assert.equal(!outcome.ok && outcome.worktreeShown, true);
+    assert.deepEqual(writes(), ['worktree.activate', 'session.tabs.activate']);
+  }
+});
+
+test('前提が崩れたら新しい経路は書き込みの前に止まる（一覧・ps・要求の形・タブ・runtime）', async () => {
+  const cases: {
+    name: string;
+    error: string;
+    entries: CliEntry[];
+    exchanges?: RpcExchangeRecord[];
+    request?: { worktree: string; agent?: string };
+    noPs?: boolean;
+  }[] = [
+    {
+      name: 'list truncated',
+      error: 'unknown_shape',
+      entries: [worktreeList(undefined, { truncated: true, totalCount: 1 })],
+      noPs: true,
+    },
+    {
+      name: 'list truncated not explicit',
+      error: 'worktree_not_found',
+      entries: [worktreeList(undefined, { truncated: undefined })],
+      noPs: true,
+    },
+    {
+      name: 'list count mismatch',
+      error: 'worktree_not_found',
+      entries: [worktreeList(undefined, { totalCount: 2 })],
+      noPs: true,
+    },
+    {
+      name: 'not a folder uuid',
+      error: 'worktree_not_found',
+      entries: [worktreeList()],
+      request: { worktree: 'folder:ABC', agent: CHAT_AGENT },
+      noPs: true,
+    },
+    {
+      name: 'upper-case uuid',
+      error: 'worktree_not_found',
+      entries: [worktreeList()],
+      request: { worktree: 'folder:0000000A-0000-4000-8000-000000000001', agent: CHAT_AGENT },
+      noPs: true,
+    },
+    {
+      name: 'no agent',
+      error: 'worktree_not_found',
+      entries: [worktreeList()],
+      request: { worktree: FOLDER },
+      noPs: true,
+    },
+    {
+      name: 'terminal agent',
+      error: 'worktree_not_found',
+      entries: [worktreeList()],
+      request: { worktree: FOLDER, agent: 'p:l' },
+      noPs: true,
+    },
+    {
+      name: 'empty session',
+      error: 'worktree_not_found',
+      entries: [worktreeList()],
+      request: { worktree: FOLDER, agent: 'chat:agent-session:' },
+      noPs: true,
+    },
+    {
+      name: 'ps failed',
+      error: 'orca_error',
+      entries: [
+        worktreeList(),
+        { ...psList([]), stdout: JSON.stringify({ ok: false, error: { code: 'x', message: 'y' } }), exitCode: 1 },
+      ],
+    },
+    {
+      name: 'ps truncated',
+      error: 'unknown_shape',
+      entries: [worktreeList(), psList([homeRow()], { truncated: true })],
+    },
+    { name: 'ps count', error: 'unknown_shape', entries: [worktreeList(), psList([homeRow()], { totalCount: 2 })] },
+    {
+      name: 'ps count missing',
+      error: 'unknown_shape',
+      entries: [worktreeList(), psList([homeRow()], { totalCount: undefined })],
+    },
+    { name: 'ps empty id', error: 'unknown_shape', entries: [worktreeList(), psList([homeRow(), { worktreeId: '' }])] },
+    { name: 'ps missing row', error: 'worktree_not_found', entries: [worktreeList(), psList([otherRow])] },
+    { name: 'ps duplicate', error: 'worktree_not_found', entries: [worktreeList(), psList([homeRow(), homeRow()])] },
+    {
+      name: 'ps not home',
+      error: 'worktree_not_found',
+      entries: [worktreeList(), psList([homeRow({ botHome: false })])],
+    },
+    { name: 'ps no bot', error: 'worktree_not_found', entries: [worktreeList(), psList([homeRow({ bot: '' })])] },
+    {
+      name: 'ps git',
+      error: 'worktree_not_found',
+      entries: [worktreeList(), psList([homeRow({ workspaceKind: 'git' })])],
+    },
+    {
+      name: 'tab missing',
+      error: 'target_gone',
+      entries: [worktreeList(), psList([homeRow()])],
+      exchanges: [folderTabs([folderTab({ id: 'agent-session:x', sessionId: 'x' })])],
+    },
+    {
+      name: 'tab duplicate',
+      error: 'target_gone',
+      entries: [worktreeList(), psList([homeRow()])],
+      exchanges: [folderTabs([folderTab(), folderTab()])],
+    },
+    {
+      name: 'tab type',
+      error: 'target_gone',
+      entries: [worktreeList(), psList([homeRow()])],
+      exchanges: [folderTabs([folderTab({ type: 'browser' })])],
+    },
+    {
+      name: 'tab session',
+      error: 'target_gone',
+      entries: [worktreeList(), psList([homeRow()])],
+      exchanges: [folderTabs([folderTab({ sessionId: 'other' })])],
+    },
+    {
+      name: 'runtime',
+      error: 'runtime_changed',
+      entries: [worktreeList(), psList([homeRow()])],
+      exchanges: [folderTabs([folderTab()], 'uuid-99')],
+    },
+  ];
+  for (const c of cases) {
+    const { service, writes, runner } = setup(c.entries, c.exchanges ?? []);
+    const outcome = await service.open(c.request ?? { worktree: FOLDER, agent: CHAT_AGENT });
+    assert.equal(!outcome.ok && outcome.error, c.error, c.name);
+    assert.deepEqual(writes(), [], c.name);
+    if (c.noPs) assert.ok(!runner.calls.some((argv) => argv[1] === 'ps'), c.name);
+  }
+});
+
+test('Git の仕事は従来の一覧の解決で開き、ps を読まない。Open の経路から bot list を呼ばない', async () => {
+  const { service, runner } = setup(
+    [worktreeList()],
+    [
+      tabsList([chatTab]),
+      activate(),
+      {
+        method: 'session.tabs.activate',
+        params: { worktree: `id:${WT}`, tabId: 'uuid-13', navigation: 'host', intent: 'user' },
+        chunks: [frame({})],
+        end: 'close',
+      },
+    ],
+  );
+  const outcome = await service.open({ worktree: WT, agent: 'chat:uuid-13' });
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(runner.calls, [['worktree', 'list', '--json']]);
+});

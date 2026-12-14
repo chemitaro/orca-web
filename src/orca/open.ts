@@ -5,7 +5,7 @@
 import type { CapabilityReport } from './capabilities.ts';
 import type { OpenDevice } from './open-device.ts';
 import type { OpenOrcaCli } from './open-gates.ts';
-import { chooseTarget, type OpenReason, type OpenTarget, parseTabsSnapshot } from './open-target.ts';
+import { CHAT_AGENT_PREFIX, chooseTarget, type OpenReason, type OpenTarget, parseTabsSnapshot } from './open-target.ts';
 import { type CliOutcome, clip } from './orca-cli.ts';
 import type { RpcOutcome, RpcTransport } from './rpc.ts';
 
@@ -102,7 +102,23 @@ interface WorktreeRow {
   path: string;
 }
 
-type Resolved = { ok: true; id: string } | OpenFailure;
+/** fallback が真なら、一覧は完全（明示の truncated=false、totalCount が行数と一致）で、id・path の一致が0件だった。 */
+type Resolved = { ok: true; id: string } | (OpenFailure & { fallback?: true });
+
+/** Bot の本拠の folder（iss-00124 D-05）。小文字の標準 UUID の形だけ。 */
+const FOLDER_ID = /^folder:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** 構造化 Chat の要求（`chat:agent-session:<sessionId>`）。 */
+const CHAT_SESSION_AGENT = 'chat:agent-session:';
+const PS_LIMIT = '1000';
+
+/** 一覧にない Bot の本拠の Chat の要求か。folder の id と空でない sessionId の組だけ。 */
+function botHomeRequest(request: OpenRequest): { sessionId: string; tabId: string } | null {
+  if (!FOLDER_ID.test(request.worktree) || request.agent === undefined) return null;
+  if (!request.agent.startsWith(CHAT_SESSION_AGENT)) return null;
+  const sessionId = request.agent.slice(CHAT_SESSION_AGENT.length);
+  if (sessionId === '') return null;
+  return { sessionId, tabId: request.agent.slice(CHAT_AGENT_PREFIX.length) };
+}
 
 type Navigation = 'host' | 'clients';
 
@@ -133,8 +149,14 @@ export class OpenService {
     if (!feature.available) {
       return fail('unavailable', 'openExistingTab is not available', { missing: [...feature.missing] });
     }
-    const resolved = await this.#resolveWorktree(request.worktree);
-    if (!resolved.ok) return resolved;
+    let resolved = await this.#resolveWorktree(request.worktree);
+    // 一覧にない Bot の本拠の folder（iss-00124 D-05）。一覧が完全で一致が0件、要求が決めた形のときだけ ps で確かめる。
+    const botHome = !resolved.ok && resolved.fallback ? botHomeRequest(request) : null;
+    if (!resolved.ok && botHome) resolved = await this.#resolveBotHome(request.worktree);
+    if (!resolved.ok) {
+      const { fallback: _fallback, ...failure } = resolved;
+      return failure;
+    }
     const worktreeId = resolved.id;
 
     const tabs = await this.#deps.rpc.call<unknown>('session.tabs.list', { worktree: `id:${worktreeId}` });
@@ -147,6 +169,9 @@ export class OpenService {
 
     const choice = request.agent === undefined ? chooseTarget(snapshot) : chooseTarget(snapshot, request.agent);
     const target = choice.target;
+    if (botHome && !isRequestedChat(tabs.result, botHome, choice)) {
+      return fail('target_gone', 'the requested chat is not one agent-session tab of the bot workspace');
+    }
     const sent = await this.#send(worktreeId, target, origin === 'client' ? 'clients' : 'host');
     if (!sent.ok) return sent;
     const success: OpenSuccess = {
@@ -184,8 +209,46 @@ export class OpenService {
     if (rows.truncated) return fail('unknown_shape', 'worktree list is truncated');
     const matches = rows.rows.filter((r) => r.id === selector || r.path === selector);
     const only = matches[0];
-    if (!only || matches.length > 1) return fail('worktree_not_found', 'the worktree is not one Orca worktree');
+    if (!only || matches.length > 1) {
+      const notFound: Resolved = fail('worktree_not_found', 'the worktree is not one Orca worktree');
+      if (matches.length === 0 && rows.complete) notFound.fallback = true;
+      return notFound;
+    }
     return { ok: true, id: only.id };
+  }
+
+  /**
+   * 一覧にない Bot の本拠の folder を、その場の `worktree ps --limit 1000` で確かめる（iss-00124 D-05）。
+   * 全行の worktreeId が空でなく、明示の truncated=false と totalCount が件数と一致し、要求の id がちょうど1行で、
+   * folder-workspace・botHome 真・空でない bot のときだけ。表示のキャッシュ、名前の逆引き、パスは使わない。
+   */
+  async #resolveBotHome(id: string): Promise<Resolved> {
+    const outcome = await this.#deps.cli.json<unknown>(['worktree', 'ps', '--limit', PS_LIMIT]);
+    if (!outcome.ok) return fail('orca_error', `worktree ps: ${outcome.kind} ${outcome.code ?? ''}`);
+    const result = outcome.result;
+    if (!isRecord(result) || !Array.isArray(result.worktrees))
+      return fail('unknown_shape', 'worktree ps has an unknown shape');
+    const rows = result.worktrees;
+    if (!rows.every((row) => isRecord(row) && typeof row.worktreeId === 'string' && row.worktreeId !== '')) {
+      return fail('unknown_shape', 'worktree ps has an unknown shape');
+    }
+    const { truncated, totalCount } = result;
+    if (truncated !== false || !Number.isInteger(totalCount) || totalCount !== rows.length) {
+      return fail('unknown_shape', 'worktree ps is not complete');
+    }
+    const matches = (rows as Record<string, unknown>[]).filter((row) => row.worktreeId === id);
+    const only = matches[0];
+    if (
+      matches.length !== 1 ||
+      !only ||
+      only.workspaceKind !== 'folder-workspace' ||
+      only.botHome !== true ||
+      typeof only.bot !== 'string' ||
+      only.bot === ''
+    ) {
+      return fail('worktree_not_found', 'the worktree is not one bot workspace');
+    }
+    return { ok: true, id };
   }
 
   /** 1. worktree.activate、2. 選んだタブの選択（あれば）。route は最後に送った書き込みの経路。 */
@@ -222,6 +285,26 @@ interface WorktreeList {
   rows: WorktreeRow[];
   truncated: boolean;
   totalCount: number | null;
+  /** 明示の truncated=false で、totalCount が行数と一致する。 */
+  complete: boolean;
+}
+
+/**
+ * 新しい経路の照合（iss-00124 D-05）。生のタブで指定の tabId がちょうど1つで agent-session、sessionId が要求と完全一致し、
+ * chooseTarget もそのタブを tab-activate で選んだときだけ真。
+ */
+function isRequestedChat(
+  result: unknown,
+  request: { sessionId: string; tabId: string },
+  choice: ReturnType<typeof chooseTarget>,
+): boolean {
+  if (!isRecord(result) || !Array.isArray(result.tabs)) return false;
+  const same = result.tabs.filter((tab) => isRecord(tab) && tab.id === request.tabId);
+  const tab = same[0];
+  if (same.length !== 1 || !isRecord(tab) || tab.type !== 'agent-session' || tab.sessionId !== request.sessionId)
+    return false;
+  const target = choice.target;
+  return choice.requestedAgentFound === true && target.route === 'tab-activate' && target.tabId === request.tabId;
 }
 
 function parseWorktreeList(outcome: CliOutcome<unknown>): WorktreeList | null {
@@ -236,6 +319,7 @@ function parseWorktreeList(outcome: CliOutcome<unknown>): WorktreeList | null {
     rows,
     truncated: truncated === true,
     totalCount: typeof totalCount === 'number' ? totalCount : null,
+    complete: truncated === false && Number.isInteger(totalCount) && totalCount === rows.length,
   };
 }
 
