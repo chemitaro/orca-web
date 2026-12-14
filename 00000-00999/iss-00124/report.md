@@ -44,3 +44,10 @@ Orca 1.4.309 の worktree.activate は resolveGitWorktreeSelector と repo を�
 - fake での非対応版：worktree.activate が拒まれる（selector_not_found → target_gone、ほかの誤り → orca_error、method_not_found → unsupported、時間切れ → unconfirmed）と成功にせず、タブの選択を送らない。後段の失敗・時間切れも送り直さない。
 - 実画面：未確認（Phase B は実機で Open しない）。Orca 1.4.309 の本体は `worktree.activate` が `resolveGitWorktreeSelector` と repo を要し folder を解決しないと仕様の調べにあり、現行版では本拠の Chat の Open は失敗を返すと見込む（成功を断定しない）。本体に要る変更：`worktree.activate` が `id:folder:…` を既存の folder として解決し、指定の navigation の画面をその workspace に切り替えてから Chat を選べること。
 - 仕様レビューの P2（本体拒否時に既存の分類で「タブが閉じられていました」と出うる）は既存の分類を保つ設計（D-05）のため変えていない。
+
+## Phase C：最終品質ゲート
+
+- キャンペーン：`.workbench/final-quality-gate/iss-00124/`（範囲 e4d5587..c83fe06、standard、合否担当 review-run・GPT-6.3 Astra / medium、second_opinion none）。
+- attempt 01（e164777）：P1 3件。FQG-001 実際の tabs の読みが欠けても本拠 Chat の札が出る → ポーリングが `BotExtras.tabsComplete` を決め、偽なら chat を省く。FQG-002 ps に行のない稼働中の節に頂点の Bot を引き継ぐ → `unattributed`（一意な行で指定なし）と節の `closedDispatch` を区別し、継承は指定のない行と workspace の行のない閉じた Dispatch に限る（既存試験の d3 の state を Orca の終了状態 'succeeded' に直した）。FQG-003 本拠の Open の ps 失敗文に CLI の error.code が入る → 固定文 'worktree ps failed'。修正コミット c83fe06。
+- attempt 02（c83fe06）：合格（P0・P1・P2・P3 なし、前回の3件は closed）。同じコミットで `npm run lint`・`npm test`（1579 合格・0 失敗）・`npm run build` が exit 0。
+- 実機の Open と頂点を選ぶ操作は行っていない。画面のスクリーンショットは統括が撮る。Orca 本体の folder の `worktree.activate` 対応は残る。
