@@ -44,6 +44,11 @@ export const FREE_TEXT_KEYS: ReadonlySet<string> = new Set([
   'command',
   'agentCommand',
   'agentArgs',
+  // Bot（iss-00124）。名前・役割・最後の発言は自由な文として扱う。
+  'bot',
+  'specialty',
+  'lastAsked',
+  'lastSaid',
 ]);
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
