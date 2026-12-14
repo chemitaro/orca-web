@@ -1,7 +1,7 @@
 // 指揮の画面の「チームの帯」（iss-00079 D-02）を DOM の要素にする。組み立ては apexes-team-view.js の buildTeamBand。
 // 文字はすべて textContent で入れ、HTML として解かない（innerHTML を使わない）。開閉は <details>。
 // 履歴の帯の四角は button（data-team-target）で、押すと revealTeamNode がまとめを開いてその節を返す。
-import { attentionMarks, newTabLink } from './apexes-dom.js';
+import { attentionMarks, botChip, newTabLink } from './apexes-dom.js';
 import { modelChip } from './embed/model-chip.js';
 
 /** 字下げの段の上限（それより深い節は同じ字下げ）。 */
@@ -29,6 +29,7 @@ function renderNode(doc, row) {
     modelChip(doc, row.model),
   );
   if (row.elapsed) line.append(make(doc, 'span', row.elapsed, 'team-elapsed'));
+  if (row.bot) line.append(botChip(doc, row.bot));
   li.append(
     line,
     row.href ? newTabLink(doc, row.href, row.title, 'team-title') : make(doc, 'span', row.title, 'team-title'),

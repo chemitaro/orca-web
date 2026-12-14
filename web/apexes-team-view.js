@@ -3,6 +3,7 @@
 // 履歴の帯の四角の並びを作る。DOM、時計、fetch に触らない。描くのは apexes-team-dom.js。
 // 対応が必要の印（iss-00097、apexes-attention-view.js）のある節もいつも出し、節の行に印を添える。
 import { attentionFor, memberAttention } from './apexes-attention-view.js';
+import { botTagOf } from './apexes-bot-view.js';
 import { detailHref } from './apexes-view.js';
 import { formatElapsed } from './embed/elapsed.js';
 
@@ -63,6 +64,8 @@ function nodeRow(node, now, attention) {
     title: typeof node.title === 'string' && node.title !== '' ? node.title : '題名なし',
     // モデル・推論レベル（team の節の model。Orca の値のまま。iss-00114）。
     model: node.model ?? null,
+    // Bot の小札（iss-00124 D-04）。名前のない節は null。
+    bot: botTagOf(node.botName),
     elapsed: formatElapsed(from, now, { clampFuture: true }),
     href: agent ? detailHref(node.agentId) : null,
     marks: attentionFor(node, attention),

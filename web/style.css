@@ -1160,3 +1160,55 @@ a {
 .apexes-page .member-attention--quiet {
   color: var(--muted);
 }
+
+/*
+ * Bot の札（iss-00124 D-04）。「bot: 名前」と役割の先頭行を1行で出し、長ければ末尾を省く（全文は札の title）。
+ * 札は縮められ、狭い幅では meta・節の行の中で次の行に折り返せる。
+ */
+.apexes-page .bot-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 4px;
+  padding: 0 4px;
+  background: var(--head);
+  color: var(--fg);
+}
+
+.apexes-page .bot-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.apexes-page .bot-role {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 28em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.apexes-page .team-line > .bot-chip,
+.apexes-page .apex-live-line > .bot-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 9em;
+}
+
+/* 札のある節の行だけ、収まらなければ札を次の行へ折り返す（札のない行の並びは変えない）。 */
+.apexes-page .team-line:has(> .bot-chip),
+.apexes-page .apex-live-line:has(> .bot-chip) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}

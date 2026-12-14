@@ -3,6 +3,7 @@
 // 祖先は止まっていても構成を示すために薄く出し、上限と「ほか n」には数えない。DOM、時計、fetch に触らない。描くのは apexes-dom.js。
 // 対応が必要の印（iss-00097、apexes-attention-view.js）のある節は status に関わらず出し、選びの最初にする。
 import { attentionFor } from './apexes-attention-view.js';
+import { botTagOf } from './apexes-bot-view.js';
 import { iconKey } from './embed/agent-marks-icons.js';
 import { formatElapsed } from './embed/elapsed.js';
 
@@ -98,6 +99,8 @@ export function buildLiveTeam(team, { now, limit = LIVE_TEAM_LIMIT, members = []
         title: titleOf(node.title),
         // モデル・推論レベル（team の節の model。Orca の値のまま。iss-00114）。
         model: node.model ?? null,
+        // Bot の小札（iss-00124 D-04）。名前のない節は null。
+        bot: botTagOf(node.botName),
         elapsed: formatElapsed(startOf(node), now, { clampFuture: true }),
         dim: !LIVE.has(status) && !urgent(node),
         marks: marksOf.get(node),

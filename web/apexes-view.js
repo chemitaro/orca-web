@@ -8,10 +8,13 @@
 // 見出しの数（D-09）は文書の counts ではなく、作った段の件数から出す。新着は全段の点の合計。
 
 import { memberAttention } from './apexes-attention-view.js';
+import { botView } from './apexes-bot-view.js';
 import { buildLiveTeam } from './apexes-live-view.js';
 import { iconKey, STATE_ICONS } from './embed/agent-marks-icons.js';
 import { MARK_LABELS } from './embed/agent-marks-view.js';
 import { formatElapsed } from './embed/elapsed.js';
+
+export { botView };
 
 /** 画面の段の順。先の3つは開き、後の4つは畳む。 */
 export const SECTION_ORDER = [
@@ -168,6 +171,8 @@ export function openTargetOf(item) {
 
 function baseRow(item) {
   const mark = markOf(item.mark);
+  const bot = botView(item.bot);
+  const title = str(item.title) ?? str(item.worktreeName) ?? '題名なし';
   return {
     key: String(item.id),
     icon: iconKey(item.agentType),
@@ -178,7 +183,9 @@ function baseRow(item) {
     showModel: true,
     mark,
     markLabel: MARK_LABELS[mark],
-    title: str(item.title) ?? str(item.worktreeName) ?? '題名なし',
+    // Bot の Chat は「名前 · 題名」（iss-00124 D-04。表示用だけ。API の題名・通知は変えない）。
+    title: bot?.kind === 'chat' ? `${bot.name} · ${title}` : title,
+    bot,
     project: str(item.project?.name),
     issue: str(item.issue),
     href: detailHref(item.id),
@@ -265,6 +272,7 @@ function bundleRow(item) {
     mark,
     markLabel: MARK_LABELS[mark],
     title: str(item.objective) ?? `Run ${runId}`,
+    bot: null,
     project: null,
     issue: null,
     href: `${RUN_PREFIX}${encodeURIComponent(runId)}`,

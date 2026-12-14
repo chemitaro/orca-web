@@ -162,6 +162,7 @@ const STATIC_FILES: Readonly<
   '/apexes-team-view.js': { file: 'apexes-team-view.js', type: 'text/javascript; charset=utf-8' },
   '/apexes-team-dom.js': { file: 'apexes-team-dom.js', type: 'text/javascript; charset=utf-8' },
   '/apexes-live-view.js': { file: 'apexes-live-view.js', type: 'text/javascript; charset=utf-8' },
+  '/apexes-bot-view.js': { file: 'apexes-bot-view.js', type: 'text/javascript; charset=utf-8' },
   // 対応が必要なメンバーの節の印（iss-00097 D-01）。
   '/apexes-attention-view.js': { file: 'apexes-attention-view.js', type: 'text/javascript; charset=utf-8' },
   // 対応のカード（iss-00080 D-01）。
