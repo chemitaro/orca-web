@@ -108,6 +108,17 @@ export interface OrcaPsWorktree {
   lastOutputAt: number | null;
   linkedPR: OrcaPr | null;
   agents: OrcaPsAgent[];
+  /** Bot の帰属の材料（iss-00124）。内部の値で、状態の文書には出さない。 */
+  botFacts?: OrcaPsBotFacts;
+}
+
+/** ps の1項目の読み。省略（absent）と型の誤り（invalid）を分ける。 */
+export type PsField<T> = { kind: 'absent' } | { kind: 'invalid' } | { kind: 'value'; value: T };
+
+export interface OrcaPsBotFacts {
+  bot: PsField<string>;
+  botHome: PsField<boolean>;
+  workspaceKind: PsField<string>;
 }
 
 export interface OrcaTerminal {
@@ -316,6 +327,15 @@ function pickPr(v: unknown): OrcaPr | null {
   };
 }
 
+function psField<T>(r: Rec, key: string, ok: (v: unknown) => v is T): PsField<T> {
+  if (!(key in r) || r[key] === undefined) return { kind: 'absent' };
+  const v = r[key];
+  return ok(v) ? { kind: 'value', value: v } : { kind: 'invalid' };
+}
+
+const nonEmptyString = (v: unknown): v is string => typeof v === 'string' && v !== '';
+const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean';
+
 function pickPsWorktree(r: Rec): OrcaPsWorktree | null {
   const worktreeId = str(r.worktreeId);
   if (!worktreeId) return null;
@@ -343,6 +363,11 @@ function pickPsWorktree(r: Rec): OrcaPsWorktree | null {
       taskTitle: str(a.taskTitle),
       activity: pickPsActivity(a.activity),
     })),
+    botFacts: {
+      bot: psField(r, 'bot', nonEmptyString),
+      botHome: psField(r, 'botHome', isBoolean),
+      workspaceKind: psField(r, 'workspaceKind', nonEmptyString),
+    },
   };
 }
 

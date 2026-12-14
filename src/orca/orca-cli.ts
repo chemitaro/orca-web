@@ -152,7 +152,11 @@ function inboxAllowed(rest: readonly string[]): boolean {
   return seen.has('--run');
 }
 
+/** Bot の一覧（iss-00124）。正確な2語だけを通す（OrcaCli が `--json` を足す）。ほかの bot の操作と引数は拒む。 */
+const isBotList = (args: readonly string[]): boolean => args.length === 2 && args[0] === 'bot' && args[1] === 'list';
+
 function refuse(args: readonly string[]): Error | null {
+  if (isBotList(args)) return null;
   if (!isReadCommand(args)) return new Error(`orca ${args.slice(0, 2).join(' ')} is not a read-only command`);
   if (args[0] === 'orchestration' && args[1] === 'check') {
     const forbidden = ['--ack', '--all', '--unread', '--wait', '--retry-request'];

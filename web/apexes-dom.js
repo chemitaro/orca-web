@@ -54,6 +54,19 @@ export function attentionMarks(doc, marks) {
  * 稼働中の内訳の木（iss-00092 D-02）。選ぶボタンの中に置くので span だけで組む。字下げは --depth（両方の行にかかる）。
  * 各節は2行（iss-00114 D-07）：1行目（apex-live-line）にアイコン・モデルの札・状態・印・経過、2行目（apex-live-title）に題名。
  */
+/**
+ * Bot の札（iss-00124 D-04）。「bot: 名前」と、あれば役割の先頭行。title に名前と役割の全文。文字は textContent だけ。
+ * @param {any} doc
+ * @param {{ kind: string, name: string, role: string | null, tip: string }} bot apexes-view.js の botView・botTagOf の結果
+ */
+export function botChip(doc, bot) {
+  const chip = make(doc, 'span', null, `bot-chip bot-chip--${bot.kind === 'chat' ? 'chat' : 'work'}`);
+  chip.title = bot.tip;
+  chip.append(make(doc, 'span', `bot: ${bot.name}`, 'bot-name'));
+  if (bot.role) chip.append(make(doc, 'span', bot.role, 'bot-role'));
+  return chip;
+}
+
 export function renderLiveTeam(doc, live) {
   const box = make(doc, 'span', null, 'apex-live');
   for (const row of live.rows) {
@@ -71,6 +84,7 @@ export function renderLiveTeam(doc, live) {
       ...attentionMarks(doc, row.marks),
     );
     if (row.elapsed) line.append(make(doc, 'span', row.elapsed, 'apex-live-elapsed'));
+    if (row.bot) line.append(botChip(doc, row.bot));
     node.append(line, make(doc, 'span', row.title, 'apex-live-title'));
     box.append(node);
   }
@@ -118,7 +132,10 @@ export function renderRow(doc, row, options = {}) {
   const meta = make(doc, 'span', null, 'meta');
   // モデル・推論レベルの札を先頭に置く（iss-00114）。種類（agentType）は札の title に添える。結べない束の行には出さない。
   if (row.showModel) meta.append(modelChip(doc, row.model, row.agentType ? `種類：${row.agentType}` : null));
-  meta.append(make(doc, 'span', row.project ?? 'プロジェクト不明', row.project ? 'project' : 'project missing'));
+  // Bot の Chat はプロジェクト不明の位置に Bot の札を出す。実在する project と仕事の行は project を残して札を添える（iss-00124）。
+  if (!(row.bot?.kind === 'chat' && !row.project))
+    meta.append(make(doc, 'span', row.project ?? 'プロジェクト不明', row.project ? 'project' : 'project missing'));
+  if (row.bot) meta.append(botChip(doc, row.bot));
   if (row.issue) meta.append(make(doc, 'span', row.issue, 'issue'));
   if (row.members) {
     const members = make(doc, 'span', `配下 ${row.members}`, 'members');

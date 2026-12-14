@@ -5,6 +5,7 @@ import { emptyExtras, type OrchestrationExtras } from './extras.ts';
 import type {
   ApexBadge,
   ApexBell,
+  ApexBot,
   ApexGroup,
   ApexItem,
   ApexListDocument,
@@ -505,6 +506,47 @@ function orderMembers(apexId: string, members: readonly ApexMember[]): ApexMembe
 }
 
 /** 頂点自身のベルの写し。照合の結果がなければ不明（iss-00120 D-03）。 */
+/**
+ * 頂点・結べないエージェントの Bot（iss-00124 D-03）。worktree の直接の帰属だけを使う。
+ * 本拠の構造化 Chat は、tabs が新しく完全なときだけ chat。そうでなければ省く。ほかの帰属は work。
+ */
+function botOf(agent: AgentState, extras: OrchestrationExtras, state: StateDocument): ApexBot | undefined {
+  const attribution = extras.bots?.byWorktree.get(agent.worktreeId);
+  if (!attribution) return undefined;
+  if (attribution.home && agent.kind === 'chat-tab') {
+    const tabs = state.sources.tabs;
+    if (tabs.stale || tabs.truncated || !extras.bots?.tabsComplete) return undefined;
+    return { kind: 'chat', name: attribution.name, specialty: attribution.specialty };
+  }
+  return { kind: 'work', name: attribution.name };
+}
+
+/**
+ * チームの節の Bot の名前（iss-00124 D-03）。節の worktree の直接の帰属を先に採る。直接の指定がない（ps の一意な行に bot がない、
+ * または閉じた Dispatch で workspace の行がない）ときだけ、tabs・workers・tasks・runs が新しいときに頂点の Bot の名前を引き継ぐ。
+ * 重複・壊れた指定・照合できない名前の worktree、ps に行のない稼働中の節では引き継がない。
+ */
+function teamBotNamer(
+  apex: AgentState,
+  extras: OrchestrationExtras,
+  state: StateDocument,
+): ((worktreeId: string | null, closedDispatch: boolean) => string | undefined) | undefined {
+  const bots = extras.bots;
+  if (!bots) return undefined;
+  const { tabs, workers, tasks, runs } = state.sources;
+  const inherit = [tabs, workers, tasks, runs].every((source) => !source.stale)
+    ? bots.byWorktree.get(apex.worktreeId)?.name
+    : undefined;
+  return (worktreeId, closedDispatch) => {
+    if (worktreeId === null) return closedDispatch ? inherit : undefined;
+    const direct = bots.byWorktree.get(worktreeId);
+    if (direct) return direct.name;
+    if (bots.invalid.has(worktreeId)) return undefined;
+    if (bots.unattributed.has(worktreeId)) return inherit;
+    return closedDispatch ? inherit : undefined;
+  };
+}
+
 function bellOf(extras: OrchestrationExtras, id: string): ApexBell {
   const bell = extras.bells?.get(id);
   return bell
@@ -590,6 +632,8 @@ export function bundleApexes(input: BundleApexInput): Map<string, AgentState> {
   return result;
 }
 
+const optionalBot = (bot: ApexBot | undefined): { bot?: ApexBot } => (bot === undefined ? {} : { bot });
+
 export function buildApexList(input: BuildApexListInput): ApexListDocument {
   const { state, now } = input;
   const stale = state.stale || state.connection.state !== 'connected';
@@ -634,6 +678,7 @@ export function buildApexList(input: BuildApexListInput): ApexListDocument {
         issue: where.issue,
         mark: agentMark(agent),
         reason: placement.reason,
+        ...optionalBot(botOf(agent, extras, state)),
       });
       continue;
     }
@@ -670,10 +715,12 @@ export function buildApexList(input: BuildApexListInput): ApexListDocument {
         dispatches: links.dispatches.get(agent.id) ?? [],
         workers: state.workers,
         tasks,
+        botName: teamBotNamer(agent, extras, state),
       }),
       waitingMembers: waitingMembersOf(members, new Map(memberAgents.map((member) => [member.id, member])), now),
       questions: questionsOf(links.dispatches.get(agent.id) ?? [], extras, tasks),
       bell: bellOf(extras, agent.id),
+      ...optionalBot(botOf(agent, extras, state)),
     });
   }
   items.sort(compareItems);
