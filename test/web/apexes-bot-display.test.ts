@@ -264,3 +264,22 @@ test('style.css は札の役割を1行で省略し、縮められ、狭い幅で
     assert.match(r, /white-space: nowrap/);
   }
 });
+
+test('style.css は札の名前を縮めず、役割を先に縮める（名前が読める。D-04）', async () => {
+  const css = await readFile(new URL('../../web/style.css', import.meta.url), 'utf8');
+  const rule = (selector: string) => {
+    const at = css.indexOf(`${selector} {`);
+    assert.ok(at >= 0, selector);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  const name = rule('.apexes-page .bot-name');
+  assert.match(name, /flex: 0 0 auto/);
+  assert.match(name, /max-width: 16em/);
+  assert.match(rule('.apexes-page .bot-role'), /flex: 0 1 auto/);
+  // 名前だけの小札（節の行の 9em）では、名前が札の幅の中で省略される。
+  const small = rule(
+    '.apexes-page .team-line > .bot-chip > .bot-name,\n.apexes-page .apex-live-line > .bot-chip > .bot-name',
+  );
+  assert.match(small, /flex: 0 1 auto/);
+  assert.match(small, /max-width: 100%/);
+});

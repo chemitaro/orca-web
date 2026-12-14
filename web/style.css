@@ -1179,8 +1179,9 @@ a {
   color: var(--fg);
 }
 
+/* 名前は縮めず（長すぎる名前だけ max-width で省く）、収まらなければ役割を先に縮める。 */
 .apexes-page .bot-name {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   max-width: 16em;
   overflow: hidden;
@@ -1204,6 +1205,13 @@ a {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 9em;
+}
+
+/* 名前だけの小札では、名前が札の幅の中で省略される。 */
+.apexes-page .team-line > .bot-chip > .bot-name,
+.apexes-page .apex-live-line > .bot-chip > .bot-name {
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 /* 札のある節の行だけ、収まらなければ札を次の行へ折り返す（札のない行の並びは変えない）。 */
