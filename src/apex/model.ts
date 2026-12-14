@@ -82,7 +82,15 @@ export interface ApexTeamNode {
   stateStartedAt: string | null;
   /** agent の節はエージェントの、dispatch の節はその worker（起動の値）の表示用の値。どちらもなければ null（iss-00114）。 */
   model: ModelDisplay | null;
+  /** Bot の名前（iss-00124 D-03）。帰属がなければ鍵ごと省く。判定・並び・折り畳み・件数には使わない。 */
+  botName?: string;
 }
+
+/**
+ * 頂点・結べないエージェントの Bot（iss-00124 D-03）。Bot の本拠の構造化 Chat は chat（名前と役割の全文）、
+ * ほかの帰属は work（名前だけ）。帰属がなければ鍵ごと省く。
+ */
+export type ApexBot = { kind: 'chat'; name: string; specialty: string | null } | { kind: 'work'; name: string };
 
 /** 許可待ち・入力待ちのメンバー（iss-00080 D-00）。理由 member_blocked・member_waiting と同じ条件で当たったもの。 */
 export interface ApexWaitingMember {
@@ -149,6 +157,8 @@ export interface ApexItem {
   questions: ApexQuestion[];
   /** 頂点自身の Orca の未読の判定（iss-00120）。頂点にだけ付ける。 */
   bell: ApexBell;
+  /** Bot の帰属（iss-00124）。なければ鍵ごと省く。 */
+  bot?: ApexBot;
 }
 
 export interface UnlinkedAgentItem {
@@ -163,6 +173,8 @@ export interface UnlinkedAgentItem {
   issue: string | null;
   mark: AgentMark;
   reason: UnlinkedReason;
+  /** Bot の帰属（iss-00124）。なければ鍵ごと省く。 */
+  bot?: ApexBot;
 }
 
 /** どの頂点にも結べない束のうち、生きた Dispatch か問いがあるもの。 */

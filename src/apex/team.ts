@@ -17,6 +17,8 @@ export interface TeamInput {
   /** 状態の文書の worker-list（親の task の最後の Dispatch を探す）。 */
   workers: readonly WorkerState[];
   tasks: ReadonlyMap<string, TaskState>;
+  /** 節の worktree（Dispatch の worktree が読めなければ null）から Bot の名前を返す（iss-00124 D-03）。なければ札を付けない。 */
+  botName?: ((worktreeId: string | null) => string | undefined) | undefined;
 }
 
 function agentStatus(agent: AgentState): ApexTeamStatus {
@@ -53,6 +55,8 @@ interface Draft {
   parent: string | null;
   /** 同じ createdAt のときの並び（worker-list の並び、Dispatch のないエージェントは後ろ）。 */
   order: number;
+  /** 節の worktree（Bot の札のため）。 */
+  worktreeId: string | null;
 }
 
 export function buildTeam(input: TeamInput): ApexTeamNode[] {
@@ -83,6 +87,7 @@ export function buildTeam(input: TeamInput): ApexTeamNode[] {
       },
       parent: promoted.has(agent.id) ? null : parentId === apexId ? null : `agent:${parentId}`,
       order: dispatchId === null ? workers.length + index : (workerIndex.get(dispatchId) ?? workers.length + index),
+      worktreeId: agent.worktreeId,
     });
   }
 
@@ -123,6 +128,7 @@ export function buildTeam(input: TeamInput): ApexTeamNode[] {
       },
       parent: parentOfTask(worker.taskId),
       order: workerIndex.get(worker.dispatchId) ?? workers.length,
+      worktreeId: worker.worktreeId.value,
     });
   }
 
@@ -163,6 +169,8 @@ export function buildTeam(input: TeamInput): ApexTeamNode[] {
   const visit = (key: string | null, depth: number) => {
     for (const draft of [...(children.get(key) ?? [])].sort(compare)) {
       draft.node.depth = depth;
+      const botName = input.botName?.(draft.worktreeId);
+      if (botName !== undefined) draft.node.botName = botName;
       result.push(draft.node);
       visit(draft.node.key, depth + 1);
     }
