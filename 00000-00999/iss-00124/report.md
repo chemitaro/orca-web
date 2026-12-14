@@ -10,8 +10,16 @@ ID: "iss-00124"
 
 詳細: [Report Guide](../../../docs/authoring/report.md)
 
-## Outcome
+## レビュー記録
 
-## Verification
+2026-12-14 Phase A、iss-00124、基点 e4d5587f02e41c388143256981a8eb0a10beb85d。spec-dock scope check は errors=0、warnings=0。review-run run --kind spec、anthropic claude-opus-5-5 / high、round 1 合格（exit 0、validate-review valid=true、P0/P1/P2/P3 は 0/0/1/0）。課金指定なし。結果は作業ツリーの `.workbench/spec-review/iss-00124/round-1.json` と `round-1.check.json`。レビュー前後で Git の作業ツリーは clean、digest と仕様の SHA-256 は一致。
 
-## Residual Risks / Follow-ups
+| 合格時の文書 | SHA-256 |
+|---|---|
+| requirement.cue | d12ec0bc4135a7e9e77b56f0a945a135850e69011f8d6c54a4051b1eb02bacfb |
+| design.cue | 99ef7cb1d1713b537c3dc50f92277c8609420ab08992fce38c33ea74220cbd9e |
+| plan.cue | 127205f0b3ff4209cbbeea1ca795424e49642d6bb77bad6f05ee2f8dc2a6c38f |
+
+表示は指揮画面に限定。実測では本拠5件すべてで list に行がなく worktree_not_found、読み取り RPC では正しいタブを選択できた。Git の作業先は一覧にあり失敗は未再現。ps の git では botHome が省略される例も確認した。
+
+Orca 1.4.309 の worktree.activate は resolveGitWorktreeSelector と repo を必要とし、タブ単独の選択は別 workspace の Chat では画面側で捨てられる。Orca 本体で既存の folder を解決し、指定端末でその workspace へ切り替える対応が必要と判断した。実機の前面切替は未実施。P2 は本体拒否時に既存の失敗分類で「タブが閉じられていました」と表示されうる点。参考指摘として残す。実装・全試験・実画面の確認はこのレビューの対象外。
