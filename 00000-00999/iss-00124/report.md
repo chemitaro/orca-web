@@ -23,3 +23,9 @@ ID: "iss-00124"
 表示は指揮画面に限定。実測では本拠5件すべてで list に行がなく worktree_not_found、読み取り RPC では正しいタブを選択できた。Git の作業先は一覧にあり失敗は未再現。ps の git では botHome が省略される例も確認した。
 
 Orca 1.4.309 の worktree.activate は resolveGitWorktreeSelector と repo を必要とし、タブ単独の選択は別 workspace の Chat では画面側で捨てられる。Orca 本体で既存の folder を解決し、指定端末でその workspace へ切り替える対応が必要と判断した。実機の前面切替は未実施。P2 は本体拒否時に既存の失敗分類で「タブが閉じられていました」と表示されうる点。参考指摘として残す。実装・全試験・実画面の確認はこのレビューの対象外。
+
+## 実装の記録（Phase B、impl、Opus 5.5 / medium）
+
+開始 e4d5587。基準：npm test 1543 合格、npm run lint は npm ci 後に合格（npm ci 前は biome なしで 127）。記録 `.workbench/implement/iss-00124/start.md`。
+
+- S-01（abb5a58）：`ReadOnlyOrcaCli` に正確な `['bot','list']` だけを許し、`read-bots.ts`（`parseBotList`・`createBotReader`）、ps の `botFacts`（absent・invalid・value）、録画の自由文に bot・specialty・lastAsked・lastSaid。Red（モジュールなし）→ Green。`node --test test/orca/bot-display.test.ts test/orca/orca-cli.test.ts test/orca/open-gates.test.ts test/orca/sanitize.test.ts test/orca/read-state.test.ts` 49 合格、`npm run lint` 合格。逸脱：git-autocommit の文に `Refs #124` が入らない（履歴を書き換えないため後から足さない。PR で関連付ける）。
