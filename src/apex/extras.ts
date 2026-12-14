@@ -1,6 +1,7 @@
 // 頂点の一覧だけが使う、Orca の読みの内部の値。状態の文書（`orca-web.state/v1`）には出さない。
 import type { OrcaRun, OrcaTask, OrcaWorker } from '../orca/read-state.ts';
 import type { ThreadQuestion } from '../orca/read-threads.ts';
+import type { BotExtras } from './bots.ts';
 import type { ApexBell } from './model.ts';
 
 /** Run のやり取りの読み（iss-00098）。ok が偽なら読めなかった（Orca の印を信じる）。 */
@@ -30,6 +31,8 @@ export interface OrchestrationExtras {
   gates: Map<string, RunGatesExtra>;
   /** エージェントの id → 頂点のベルの照合の結果（iss-00120 D-03）。なければどのエージェントも不明。 */
   bells?: Map<string, ApexBell>;
+  /** worktree ごとの Bot の帰属（iss-00124 D-02）。新しく完全な ps と有効な Bot の一覧があるときだけ。 */
+  bots?: BotExtras;
 }
 
 export interface RawOrchestration {
@@ -39,6 +42,7 @@ export interface RawOrchestration {
   threads?: ReadonlyMap<string, RunThreadsExtra>;
   gates?: ReadonlyMap<string, RunGatesExtra>;
   bells?: ReadonlyMap<string, ApexBell>;
+  bots?: BotExtras | undefined;
 }
 
 export function emptyExtras(): OrchestrationExtras {
@@ -59,5 +63,6 @@ export function buildOrchestrationExtras(raw: RawOrchestration): OrchestrationEx
   for (const [id, value] of raw.threads ?? []) extras.threads.set(id, value);
   for (const [id, value] of raw.gates ?? []) extras.gates.set(id, value);
   if (raw.bells) extras.bells = new Map([...raw.bells].map(([id, bell]) => [id, { ...bell }]));
+  if (raw.bots) extras.bots = raw.bots;
   return extras;
 }

@@ -22,3 +22,9 @@ test('ポーラーの読み手の組み立ては、構造化 Chat の設定の�
   const r = await readers.chatOptions.read('s-1');
   assert.equal(!r.ok && r.error, 'failed');
 });
+
+test('ポーラーの読み手の組み立ては Bot の一覧の読み手を渡し、届かなければ null を返す（iss-00124）', async () => {
+  const wired = wireOrca({ executable: '/no-orca', userDataDir: '/no-orca-user-data' });
+  const readers = pollerReaders(wired);
+  assert.equal(await readers.bots(), null);
+});

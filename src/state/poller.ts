@@ -1,6 +1,7 @@
 // 共有のポーリング。Orca を読むのはここだけで、要求（/api/state）はキャッシュから正規化して返す。
 // 取得元を3つの組に分け、組ごとに間隔と次の時刻を持つ。見る人がいなければ間隔を遅くする。
 // 失敗しても、取得元ごとに最後に成功した値を残す。
+import { type BotExtras, resolveBotAttribution } from '../apex/bots.ts';
 import {
   buildOrchestrationExtras,
   type OrchestrationExtras,
@@ -10,6 +11,7 @@ import {
 import type { InboxGate, InboxInputs, InboxMessage, MailSnapshot } from '../inbox/model.ts';
 import { selectMailRuns } from '../inbox/select-runs.ts';
 import type { CapabilityReport } from '../orca/capabilities.ts';
+import type { BotReader, BotTable } from '../orca/read-bots.ts';
 import type { ChatOptionsReader, ChatOptionsResult } from '../orca/read-chat-options.ts';
 import type { MailReader } from '../orca/read-mail.ts';
 import type {
@@ -51,6 +53,8 @@ const CONCURRENCY = 4;
 const ATTENTION_CONCURRENCY = 2;
 const MAX_LAUNCH_READS_PER_CYCLE = 30;
 const MAX_LAUNCH_CACHE = 2_000;
+/** Bot の一覧の成功を使う期間（iss-00124 D-02）。これ以上たてば使わない。 */
+export const BOT_TABLE_MAX_AGE_MS = 120_000;
 const SETTLED_TASK_STATES = new Set(['completed', 'failed', 'cancelled']);
 
 const GROUPS: readonly PollGroup[] = ['fast', 'orchestration', 'slow'];
@@ -84,6 +88,8 @@ export interface StatePollerOptions {
   threadReader?: ThreadReader;
   /** 構造化 Chat の今の設定の読み（iss-00114）。なければ読まず、chatOptions は unavailable。 */
   chatOptions?: ChatOptionsReader;
+  /** 指揮の画面の Bot の札のための Bot の一覧の読み（iss-00124）。なければ読まない。 */
+  bots?: BotReader;
   /** 機能の確かめ（CapabilityCache.get など）。1回の読みの間に1回だけ呼ぶ。 */
   capabilities: () => Promise<CapabilityReport>;
   now?: () => number;
@@ -141,6 +147,13 @@ export class StatePoller {
   /** 最後の orchestration の読みの世代で読んだ、やり取りと門（iss-00098 D-02）。読むたびに置き換える。 */
   #threads = new Map<string, RunThreadsExtra>();
   #gates = new Map<string, RunGatesExtra>();
+  /** Bot の一覧の読み（iss-00124 D-02）。周回番号と runtime で古い完了を捨てる。 */
+  readonly #botReader: BotReader | undefined;
+  #botCycle = 0;
+  #botInflight = false;
+  #bots: { table: BotTable; at: number } | null = null;
+  /** 最後に見た capability の runtimeId。undefined はまだ見ていない。 */
+  #runtimeId: string | null | undefined;
   #lastInboxViewerAt: number | null = null;
   readonly #runMail = new Map<string, { messages: InboxMessage[]; gates: InboxGate[] }>();
   #mail: MailSnapshot = {
@@ -179,6 +192,7 @@ export class StatePoller {
     this.#mailReader = options.mailReader;
     this.#threadReader = options.threadReader;
     this.#chatOptionsReader = options.chatOptions;
+    this.#botReader = options.bots;
     this.#capabilities = options.capabilities;
     this.#now = options.now ?? Date.now;
     this.#active = options.activeIntervals ?? ACTIVE_INTERVALS;
@@ -201,6 +215,7 @@ export class StatePoller {
   stop(): void {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
+    this.#discardBots();
   }
 
   /** 見る人がいることを知らせる（/api/state の要求ごと）。見る人が戻ったら、間隔をすぐ元に戻す。 */
@@ -251,9 +266,43 @@ export class StatePoller {
           psFresh: !state.sources.worktreePs.stale,
           tabs: this.#sources.tabs.data as OrcaTabSnapshot[] | null,
         }),
+        bots: this.#botExtras(state),
       }),
       generation: this.#generation,
     };
+  }
+
+  /**
+   * 状態の文書と同じ同期の区間で、接続中かつ ps が新しく完全なときだけ、Bot の帰属を決める（iss-00124 D-02）。
+   * 表がない、120 秒以上たった、ps が古い・切れた・activity が欠けたときは undefined。
+   */
+  #botExtras(state: StateDocument): BotExtras | undefined {
+    const bots = this.#bots;
+    if (!bots || this.#now() - bots.at >= BOT_TABLE_MAX_AGE_MS) return undefined;
+    const ps = this.#sources.worktreePs;
+    if (state.connection.state !== 'connected' || state.sources.worktreePs.stale) return undefined;
+    if (ps.data === null || ps.truncated || ps.activityIncomplete || ps.error !== null) return undefined;
+    return resolveBotAttribution(ps.data as OrcaPsWorktree[], bots.table);
+  }
+
+  #discardBots(): void {
+    this.#bots = null;
+    this.#botCycle++;
+  }
+
+  /** slow の周回ごとに1回、Bot の一覧の読みを始める。待たない。読みの途中なら重ねない。 */
+  #startBots(): void {
+    const reader = this.#botReader;
+    if (!reader || this.#botInflight) return;
+    this.#botInflight = true;
+    const cycle = ++this.#botCycle;
+    const runtimeId = this.#runtimeId;
+    const done = (table: BotTable | null) => {
+      this.#botInflight = false;
+      if (cycle !== this.#botCycle || runtimeId !== this.#runtimeId) return;
+      this.#bots = table ? { table, at: this.#now() } : null;
+    };
+    reader().then(done, () => done(null));
   }
 
   noteInboxViewer(): void {
@@ -392,8 +441,11 @@ export class StatePoller {
     if (!report) {
       this.#connection = { state: 'unreachable', reason: 'capability check failed', checkedAt };
       this.#fail(names, at, { kind: 'unreachable', message: 'capability check failed' });
+      this.#discardBots();
       return;
     }
+    if (this.#runtimeId !== undefined && report.runtimeId !== this.#runtimeId) this.#discardBots();
+    this.#runtimeId = report.runtimeId;
     this.#orca = {
       appVersion: report.appVersion,
       cliVersion: report.cliVersion,
@@ -402,6 +454,7 @@ export class StatePoller {
     if (report.connection.state !== 'connected') {
       this.#connection = { state: 'unreachable', reason: report.connection.reason, checkedAt };
       this.#fail(names, at, { kind: 'unreachable', message: report.connection.reason });
+      this.#discardBots();
       return;
     }
     const readState = report.features.readState;
@@ -411,6 +464,10 @@ export class StatePoller {
       message: `${feature} is not available (${missing.join(', ') || 'unknown'})`,
     });
     if (!readState.available) this.#fail(cliNames, at, unavailable('readState', readState.missing));
+    if (g === 'slow') {
+      if (readState.available) this.#startBots();
+      else this.#discardBots();
+    }
 
     if (g === 'fast') {
       const readTabs = report.features.readTabs;
