@@ -76,7 +76,9 @@ test('resolveBotAttribution は本拠と仕事を決め、壊れた・照合で�
     psRow('dup', work('Alice')),
     psRow('dup'),
   ];
-  const out = resolveBotAttribution(ps, TABLE);
+  const out = resolveBotAttribution(ps, TABLE, true);
+  assert.equal(out.tabsComplete, true);
+  assert.deepEqual([...out.unattributed].sort(), ['w-none', 'w-plain']);
   assert.deepEqual(
     [...out.byWorktree],
     [
@@ -287,4 +289,23 @@ test('Bot の読み手の有無と失敗は、状態の文書・既読の照合�
   assert.deepEqual(JSON.parse(JSON.stringify(sa)), JSON.parse(JSON.stringify(sb)));
   assert.equal(sa.state.connection.state, 'connected');
   assert.ok(!withBots.counting.calls.some((c) => c.startsWith('bot')));
+});
+
+test('tabs の読みが欠けた・読めないときは帰属に tabsComplete=false を添え、完全に戻れば真', async () => {
+  const { p, clock, bots, counting } = await setup();
+  const tabs = await counting.tabs();
+  assert.ok(tabs.ok);
+  await p.snapshotWithExtras();
+  await bots?.settle(TABLE);
+  assert.equal((await p.snapshotWithExtras()).extras.bots?.tabsComplete, true);
+  counting.overrides.tabs = async () => ({ ok: true, truncated: false, activityIncomplete: true, data: tabs.data });
+  clock.advance(5);
+  p.noteViewer();
+  await p.tick();
+  assert.equal((await p.snapshotWithExtras()).extras.bots?.tabsComplete, false, 'activityIncomplete');
+  counting.overrides.tabs = async () => ({ ok: true, truncated: false, data: tabs.data });
+  clock.advance(5);
+  p.noteViewer();
+  await p.tick();
+  assert.equal((await p.snapshotWithExtras()).extras.bots?.tabsComplete, true, 'recovers');
 });

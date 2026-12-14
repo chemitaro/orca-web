@@ -515,7 +515,7 @@ function botOf(agent: AgentState, extras: OrchestrationExtras, state: StateDocum
   if (!attribution) return undefined;
   if (attribution.home && agent.kind === 'chat-tab') {
     const tabs = state.sources.tabs;
-    if (tabs.stale || tabs.truncated) return undefined;
+    if (tabs.stale || tabs.truncated || !extras.bots?.tabsComplete) return undefined;
     return { kind: 'chat', name: attribution.name, specialty: attribution.specialty };
   }
   return { kind: 'work', name: attribution.name };
@@ -523,27 +523,27 @@ function botOf(agent: AgentState, extras: OrchestrationExtras, state: StateDocum
 
 /**
  * チームの節の Bot の名前（iss-00124 D-03）。節の worktree の直接の帰属を先に採る。直接の指定がない（ps の一意な行に bot がない、
- * Dispatch の worktree が読めない）ときは、tabs・workers・tasks・runs が新しいときだけ頂点の Bot の名前を引き継ぐ。
- * 重複・壊れた指定・照合できない名前の worktree では引き継がない。
+ * または閉じた Dispatch で workspace の行がない）ときだけ、tabs・workers・tasks・runs が新しいときに頂点の Bot の名前を引き継ぐ。
+ * 重複・壊れた指定・照合できない名前の worktree、ps に行のない稼働中の節では引き継がない。
  */
 function teamBotNamer(
   apex: AgentState,
   extras: OrchestrationExtras,
   state: StateDocument,
-): ((worktreeId: string | null) => string | undefined) | undefined {
+): ((worktreeId: string | null, closedDispatch: boolean) => string | undefined) | undefined {
   const bots = extras.bots;
   if (!bots) return undefined;
   const { tabs, workers, tasks, runs } = state.sources;
   const inherit = [tabs, workers, tasks, runs].every((source) => !source.stale)
     ? bots.byWorktree.get(apex.worktreeId)?.name
     : undefined;
-  return (worktreeId) => {
-    if (worktreeId !== null) {
-      const direct = bots.byWorktree.get(worktreeId);
-      if (direct) return direct.name;
-      if (bots.invalid.has(worktreeId)) return undefined;
-    }
-    return inherit;
+  return (worktreeId, closedDispatch) => {
+    if (worktreeId === null) return closedDispatch ? inherit : undefined;
+    const direct = bots.byWorktree.get(worktreeId);
+    if (direct) return direct.name;
+    if (bots.invalid.has(worktreeId)) return undefined;
+    if (bots.unattributed.has(worktreeId)) return inherit;
+    return closedDispatch ? inherit : undefined;
   };
 }
 

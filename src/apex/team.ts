@@ -17,8 +17,11 @@ export interface TeamInput {
   /** 状態の文書の worker-list（親の task の最後の Dispatch を探す）。 */
   workers: readonly WorkerState[];
   tasks: ReadonlyMap<string, TaskState>;
-  /** 節の worktree（Dispatch の worktree が読めなければ null）から Bot の名前を返す（iss-00124 D-03）。なければ札を付けない。 */
-  botName?: ((worktreeId: string | null) => string | undefined) | undefined;
+  /**
+   * 節の worktree（Dispatch の worktree が読めなければ null）と、節が閉じた Dispatch か から Bot の名前を返す（iss-00124 D-03）。
+   * なければ札を付けない。
+   */
+  botName?: ((worktreeId: string | null, closedDispatch: boolean) => string | undefined) | undefined;
 }
 
 function agentStatus(agent: AgentState): ApexTeamStatus {
@@ -57,6 +60,8 @@ interface Draft {
   order: number;
   /** 節の worktree（Bot の札のため）。 */
   worktreeId: string | null;
+  /** 閉じた（live でない）Dispatch の節なら真（Bot の札の引き継ぎのため）。 */
+  closedDispatch: boolean;
 }
 
 export function buildTeam(input: TeamInput): ApexTeamNode[] {
@@ -88,6 +93,7 @@ export function buildTeam(input: TeamInput): ApexTeamNode[] {
       parent: promoted.has(agent.id) ? null : parentId === apexId ? null : `agent:${parentId}`,
       order: dispatchId === null ? workers.length + index : (workerIndex.get(dispatchId) ?? workers.length + index),
       worktreeId: agent.worktreeId,
+      closedDispatch: false,
     });
   }
 
@@ -129,6 +135,7 @@ export function buildTeam(input: TeamInput): ApexTeamNode[] {
       parent: parentOfTask(worker.taskId),
       order: workerIndex.get(worker.dispatchId) ?? workers.length,
       worktreeId: worker.worktreeId.value,
+      closedDispatch: !isLiveDispatch(worker),
     });
   }
 
@@ -169,7 +176,7 @@ export function buildTeam(input: TeamInput): ApexTeamNode[] {
   const visit = (key: string | null, depth: number) => {
     for (const draft of [...(children.get(key) ?? [])].sort(compare)) {
       draft.node.depth = depth;
-      const botName = input.botName?.(draft.worktreeId);
+      const botName = input.botName?.(draft.worktreeId, draft.closedDispatch);
       if (botName !== undefined) draft.node.botName = botName;
       result.push(draft.node);
       visit(draft.node.key, depth + 1);

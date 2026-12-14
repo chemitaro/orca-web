@@ -64,6 +64,7 @@ function bots(): BotExtras {
       ps('wt-bad', { bot: invalid, botHome: absent, workspaceKind: v('git') }),
     ],
     TABLE,
+    true,
   );
 }
 
@@ -139,6 +140,11 @@ test('Bot の値がない・tabs が古い・切れたときは chat の札を�
   const withBots = build(state, bots());
   assert.deepEqual(strip(withBots), strip(plain));
   assert.ok(!JSON.stringify(plain).includes('"bot'));
+  // 実際の tabs の読みが欠けた（tabsComplete が偽）ときも chat の札を省く。
+  const incomplete = build(state, { ...bots(), tabsComplete: false });
+  const c0i = incomplete.items.find((item) => item.id === 'c0');
+  assert.ok(c0i && !('bot' in c0i), 'tabsComplete=false');
+  assert.deepEqual(incomplete.items.find((item) => item.id === 'work-git')?.bot, { kind: 'work', name: 'Alpha' });
   for (const patch of [{ stale: true }, { truncated: true }]) {
     const stale: StateDocument = { ...state, sources: { ...state.sources, tabs: { ...state.sources.tabs, ...patch } } };
     const doc = build(stale, bots());
@@ -156,12 +162,14 @@ test('チームの節は直接の帰属を先に採り、指定のない節と�
       { id: 't-2', parent: 't-root' },
       { id: 't-3', parent: 't-root', status: 'completed' },
       { id: 't-4', parent: 't-root' },
+      { id: 't-5', parent: 't-root' },
     ],
     dispatches: [
       { id: 'd1', task: 't-1', state: 'working', worktree: 'wt-plain' },
       { id: 'd2', task: 't-2', state: 'working', worktree: 'wt-git2' },
-      { id: 'd3', task: 't-3', state: 'done', worktree: 'wt-gone' },
+      { id: 'd3', task: 't-3', state: 'succeeded', worktree: 'wt-gone' },
       { id: 'd4', task: 't-4', state: 'working', worktree: 'wt-bad' },
+      { id: 'd5', task: 't-5', state: 'working', worktree: 'wt-missing' },
     ],
   });
   const kid = tabbedWorker('kid', 'd1', 't-1', { worktreeId: 'wt-plain', parentPaneKey: fact('pane-c0') });
@@ -175,6 +183,8 @@ test('チームの節は直接の帰属を先に採り、指定のない節と�
     'dispatch:d2': 'Bravo',
     'dispatch:d3': 'Alpha',
     'dispatch:d4': undefined,
+    // 稼働中で ps に行がない Dispatch は対応が不明なので引き継がない。
+    'dispatch:d5': undefined,
   });
   assert.ok(!('botName' in (team.find((node) => node.key === 'dispatch:d4') ?? {})));
   // 引き継ぎは tabs・workers・tasks・runs が新しいときだけ。直接の帰属は残る。
@@ -212,7 +222,7 @@ const chatTab = (id: string, sessionId: string): OrcaTab => ({
   agentStatus: null,
 });
 
-async function pipeline(withBots: boolean) {
+async function pipeline(withBots: boolean, tabsIncomplete = false) {
   const counting = new CountingReader(await staticReader());
   const basePs = await counting.worktreePs();
   const baseTabs = await counting.tabs();
@@ -226,6 +236,7 @@ async function pipeline(withBots: boolean) {
   counting.overrides.tabs = async () => ({
     ok: true,
     truncated: false,
+    ...(tabsIncomplete ? { activityIncomplete: true } : {}),
     data: [...baseTabs.data, ...folders.map((id, i) => ({ worktreeId: id, tabs: [chatTab(`tab-${i}`, `s-${i}`)] }))],
   });
   const reader: StateReader = counting;
@@ -275,4 +286,10 @@ test('合成の ps と Bot の表をポーリングに通し、/api/apexes だ�
   const strippedOff = strip(JSON.parse(off.apexes));
   const drop = (d: unknown) => ({ ...(d as object), generatedAt: null });
   assert.deepEqual(drop(strippedOn), drop(strippedOff));
+});
+
+test('実際の tabs の読みが欠けたときは、ポーリングから /api/apexes まで通しても chat の札が出ない', async () => {
+  const doc = JSON.parse((await pipeline(true, true)).apexes) as ApexListDocument;
+  const chats = [...doc.items, ...doc.unlinked].filter((item) => 'bot' in item && item.bot?.kind === 'chat');
+  assert.deepEqual(chats, []);
 });

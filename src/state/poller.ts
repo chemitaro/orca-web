@@ -274,7 +274,7 @@ export class StatePoller {
 
   /**
    * 状態の文書と同じ同期の区間で、接続中かつ ps が新しく完全なときだけ、Bot の帰属を決める（iss-00124 D-02）。
-   * 表がない、120 秒以上たった、ps が古い・切れた・activity が欠けたときは undefined。
+   * 表がない、120 秒以上たった、ps が古い・切れた・activity が欠けたときは undefined。tabs の読みの完全さを tabsComplete に添える。
    */
   #botExtras(state: StateDocument): BotExtras | undefined {
     const bots = this.#bots;
@@ -282,7 +282,9 @@ export class StatePoller {
     const ps = this.#sources.worktreePs;
     if (state.connection.state !== 'connected' || state.sources.worktreePs.stale) return undefined;
     if (ps.data === null || ps.truncated || ps.activityIncomplete || ps.error !== null) return undefined;
-    return resolveBotAttribution(ps.data as OrcaPsWorktree[], bots.table);
+    const tabs = this.#sources.tabs;
+    const tabsComplete = tabs.data !== null && !tabs.truncated && !tabs.activityIncomplete && tabs.error === null;
+    return resolveBotAttribution(ps.data as OrcaPsWorktree[], bots.table, tabsComplete);
   }
 
   #discardBots(): void {

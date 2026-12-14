@@ -819,7 +819,11 @@ test('前提が崩れたら新しい経路は書き込みの前に止まる（�
       error: 'orca_error',
       entries: [
         worktreeList(),
-        { ...psList([]), stdout: JSON.stringify({ ok: false, error: { code: 'x', message: 'y' } }), exitCode: 1 },
+        {
+          ...psList([]),
+          stdout: JSON.stringify({ ok: false, error: { code: '/Users/secret/raw', message: 'y' } }),
+          exitCode: 1,
+        },
       ],
     },
     {
@@ -882,6 +886,7 @@ test('前提が崩れたら新しい経路は書き込みの前に止まる（�
     const { service, writes, runner } = setup(c.entries, c.exchanges ?? []);
     const outcome = await service.open(c.request ?? { worktree: FOLDER, agent: CHAT_AGENT });
     assert.equal(!outcome.ok && outcome.error, c.error, c.name);
+    if (c.name === 'ps failed') assert.equal(!outcome.ok && outcome.message, 'worktree ps failed', c.name);
     assert.deepEqual(writes(), [], c.name);
     if (c.noPs) assert.ok(!runner.calls.some((argv) => argv[1] === 'ps'), c.name);
   }

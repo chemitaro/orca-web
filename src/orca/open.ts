@@ -224,7 +224,7 @@ export class OpenService {
    */
   async #resolveBotHome(id: string): Promise<Resolved> {
     const outcome = await this.#deps.cli.json<unknown>(['worktree', 'ps', '--limit', PS_LIMIT]);
-    if (!outcome.ok) return fail('orca_error', `worktree ps: ${outcome.kind} ${outcome.code ?? ''}`);
+    if (!outcome.ok) return fail('orca_error', 'worktree ps failed');
     const result = outcome.result;
     if (!isRecord(result) || !Array.isArray(result.worktrees))
       return fail('unknown_shape', 'worktree ps has an unknown shape');
