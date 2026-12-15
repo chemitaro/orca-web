@@ -39,7 +39,7 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
 
 ## ツールの設定
 
-作業用のworktreeで動く Claude Code と Codex は、作業ディレクトリの外にあるカタログに書くために、ツールごとに1行の設定が要ります。利用者が1回だけ手で足します。SpecDock は、`installation init` と `installation update` を含めて、ツールの設定のファイルを書き換えません。`<カタログ>` は、そのクローンのカタログの絶対パス（`<mainのチェックアウト>/spec-dock/.canonical`）で、`canonical status` の `tools` が、そのクローンでの正確な1行を示します。
+作業用のworktreeで動く Claude Code、Codex、Antigravity は、作業ディレクトリの外にあるカタログに書くために、ツールごとに1行の設定が要ります。利用者が1回だけ手で足します。SpecDock は、`installation init` と `installation update` を含めて、ツールの設定のファイルを書き換えません。`<カタログ>` は、そのクローンのカタログの絶対パス（`<mainのチェックアウト>/spec-dock/.canonical`）で、`canonical status` の `tools` が、そのクローンでの正確な1行を示します。
 
 - **Claude Code**：ユーザーの設定 `~/.claude/settings.json`（環境変数 `CLAUDE_CONFIG_DIR` があれば `$CLAUDE_CONFIG_DIR/settings.json`）の `permissions.additionalDirectories` に加えます。
 
@@ -54,7 +54,13 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
   writable_roots = ["<カタログ>"]
   ```
 
-- カタログはクローンごとにあるので、移行したリポジトリが5つなら5つ並べます。どちらも配列なので1行に並べられます。
+- **Antigravity**（`agy`）：ユーザーの設定 `~/.gemini/antigravity-cli/settings.json` の `permissions.allow` に、カタログの読み書きの2つの規則を加えます。すでに `permissions.allow` があれば、置き換えずに加えます。`permissions.deny` と `permissions.ask` の規則は `allow` より優先するので、カタログ（かその親）を指す `read_file` と `write_file` を、そこに置きません（置いてあると、`canonical status` は判定できないとして `CANONICAL_TOOL_SETTING_UNKNOWN` を示します。`deny`・`ask` に `read_file(*)` のような `*` を含む規則、絶対のパスでない規則、対象が空か括弧のない規則（`read_file()`、`write_file`）があるときも、カタログを覆うかを確かめられないので、同じく判定できないとします）。
+
+  ```json
+  { "permissions": { "allow": ["read_file(<カタログ>)", "write_file(<カタログ>)"] } }
+  ```
+
+- カタログはクローンごとにあるので、移行したリポジトリが5つなら5つ並べます。どれも配列なので1行に並べられます。
 
   ```json
   { "permissions": { "additionalDirectories": ["/path/to/spec-dock/spec-dock/.canonical", "/path/to/taikyohiyou_project/spec-dock/.canonical", "/path/to/housing-lifecycle/spec-dock/.canonical", "/path/to/input-devices/spec-dock/.canonical", "/path/to/company-os/spec-dock/.canonical"] } }
@@ -65,10 +71,16 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
   writable_roots = ["/path/to/spec-dock/spec-dock/.canonical", "/path/to/taikyohiyou_project/spec-dock/.canonical", "/path/to/housing-lifecycle/spec-dock/.canonical", "/path/to/input-devices/spec-dock/.canonical", "/path/to/company-os/spec-dock/.canonical"]
   ```
 
-- 足さないと：Claude Code は作業ディレクトリの外のファイルの読み書きの許可を求めるか拒みます（「outside the allowed working directories」などの文言）。Codex のサンドボックスでは書き込みが `Operation not permitted` で拒まれます。どちらも、エージェントは自分で設定を変えず、`canonical status` の1行を利用者に伝えます。
+  ```json
+  { "permissions": { "allow": ["read_file(/path/to/spec-dock/spec-dock/.canonical)", "write_file(/path/to/spec-dock/spec-dock/.canonical)", "read_file(/path/to/company-os/spec-dock/.canonical)", "write_file(/path/to/company-os/spec-dock/.canonical)"] } }
+  ```
+
+- 足さないと：Claude Code は作業ディレクトリの外のファイルの読み書きの許可を求めるか拒みます（「outside the allowed working directories」などの文言）。Codex のサンドボックスでは書き込みが `Operation not permitted` で拒まれます。Antigravity は、ファイルの道具が許可を求めるか拒み（`agy -p` の print のモードでは、問えずに自動で拒みます）、端末からの書き込みも `Operation not permitted` で拒まれます（Antigravity の端末は、既定で作業ディレクトリの外に書けません）。どれも、エージェントは自分で設定を変えず、`canonical status` の1行を利用者に伝えます。
 - 要らない場合：mainのチェックアウトの中で動くセッション（カタログが作業ディレクトリの中にある）。
+- Antigravity のその回だけの方法：`agy --add-dir <カタログ>` で起動しても読み書きできます。保存されず、SpecDock からは見えないので、`canonical status` は警告を出したままです。`allowNonWorkspaceAccess` は、ほかの設定（`agentMode` や `ask` の規則など）によっては書き込みが許可を求めて止まり、作業ディレクトリの外のすべてに及ぶので使いません。カタログが信頼したフォルダー（`trustedWorkspaces`）の中にあっても、`allowNonWorkspaceAccess` が真でも、linked worktree からの書き込みには、この規則が要ります。
+- Antigravity は、`agy` 1.5.12（2026-11-20）で、規則をその回だけの `--settings` で与えて確かめました。保存の場所と規則の形は、Antigravity の公式の設定のスキーマ（`https://antigravity.google/schemas/v1/settings.json`）によります。作業ディレクトリの中の設定のファイルは効きませんでした。設定の場所と規則の書き方は版で変わりうるので、版を上げたら、作業用のworktreeの Antigravity で、カタログのファイルを読み書きできるかを確かめます。
 - 書けない場合：Claude Code の隔離セッション（`--worktree`）は、設定を足しても書けません。仕様を読むだけにします。
-- 確かめ方：作業用のworktreeで `spec-dock canonical status` を実行し、`tools` の `status` が `ok` で、警告 `CANONICAL_TOOL_SETTING_MISSING` がないこと。Claude Code の設定は、ユーザーの設定、`<チェックアウト>/.claude/settings.json`、`<チェックアウト>/.claude/settings.local.json` を読むだけ読んで判定します（Claude Code の中の判定は SpecDock から見えないので、判定できないときは `CANONICAL_TOOL_SETTING_UNKNOWN`）。Codex は環境変数 `CODEX_SANDBOX` があるときに、書けるかを確かめます。
+- 確かめ方：作業用のworktreeで `spec-dock canonical status` を実行し、`tools` の `status` が `ok` で、警告 `CANONICAL_TOOL_SETTING_MISSING` がないこと。Claude Code の設定は、ユーザーの設定、`<チェックアウト>/.claude/settings.json`、`<チェックアウト>/.claude/settings.local.json` を読むだけ読んで判定します（Claude Code の中の判定は SpecDock から見えないので、判定できないときは `CANONICAL_TOOL_SETTING_UNKNOWN`）。Codex は環境変数 `CODEX_SANDBOX` があるときに、書けるかを確かめます。Antigravity は、ユーザーの設定のファイルを読むだけ読んで判定し、環境変数 `ANTIGRAVITY_AGENT`（Antigravity の端末で動くコマンドに渡る）があるときに警告を出します（`ANTIGRAVITY_AGENT` がなければ、`tools.antigravity` に判定を示すだけです）。Claude Code の警告は、Claude Code の中かどうかによらず作業用のworktreeで出るので、Claude Code を使わず Antigravity だけを使うときは、`tools.antigravity.configured` が真で、`details.tool` が `antigravity` の警告がないことで確かめます。
 
 ## 保存と同期
 
@@ -94,6 +106,410 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
 - macOS のプライバシーの保護：外付けのボリュームのリポジトリでは、launchd のジョブが Python と git の読み書きを拒まれることがあります。`canonical status` に `CANONICAL_SYNC_NOT_CONFIRMED` が出たら、システム設定の「プライバシーとセキュリティ」で、示した Python と git にフルディスクアクセス（かリムーバブルボリュームへのアクセス）を許可し、もう一度 `canonical status` で確かめます。
 - push の認証の失敗（`CANONICAL_PUSH_AUTH_FAILED`）：HTTPS なら `gh auth setup-git`。SSH は定期の実行にエージェントが渡らないことがあるので、HTTPS と `gh` の認証を使います。
 - ログは `<状態の置き場>/canonical-sync.log` です（状態の置き場は `$XDG_STATE_HOME/spec-dock`、なければ `~/.local/state/spec-dock`）。
+
+### 廃止した登録を外す
+
+登録したメインのチェックアウト、宣言（`spec-dock/workspace.json`）、カタログのどれかが消えると、定期同期で `CANONICAL_NOT_LINKED`、タスクの集約で `TODO_REPOSITORY_UNREADABLE` が出ることがあります。まずマウントと権限を確認し、一時切断なら接続を戻します。現役なら `spec-dock canonical status` で確認し、必要に応じて `spec-dock canonical link` で直します。三者がそろう場合は登録だけを外せません。通常の撤去は `spec-dock canonical remove --dry-run` で確認します。
+
+廃止したものだけ、リポジトリの外から登録簿の絶対パス表記に完全に合わせて予行します。`--state-root` は定期同期と同じ状態の置き場を指定し、既定と同じなら省けます。両パスは各1回だけ指定します。
+
+```sh
+spec-dock canonical unregister --catalog /old/repo/spec-dock/.canonical --dry-run --json
+```
+
+予行は登録簿（`registry_path`）、対象行（`entry`）、欠落箇所（`missing`）、状態フォルダと有無（`state_path`、`state_present`）、注意（`notice`）を示します。予約もバックアップもしません。必要なら同期を静止し、登録簿と対象の状態を自分で退避します。同時に手で変更したり、通常の撤去、単体同期、再リンクを行ったりしないでください。
+
+登録1行とその同期状態の削除を決めたときだけ、同じ対象で `--dry-run` を外して `--yes` を付けます。エージェントが適用できるのは、依頼または承認済み計画に対象の登録パスと両方の削除が明記された場合だけです。`--yes` と `--dry-run` を併用すると予行です。残った仕様の自動同期は止まり、同期の基準、保留、エラーなどが消えます。ほかの登録や状態、定期ジョブ、残ったファイル、リンク、Git、構造のスナップショットは変わりません。
+
+競合時は相手の終了後に予行からやり直します。途中で失敗したら自動で再試行せず、効果の順（登録、状態）と両方のパスを調べます。登録が残れば再予行し、消えていれば再登録の有無と残存状態を確認し、退避した上で個別に対処します。自動で元に戻りません。再利用するにはチェックアウトと宣言を復旧し、履歴と未保存の内容を確認して `spec-dock canonical link` で登録します。以前の基準や保留は戻りません。
+
+## 実験のworktree
+
+実験のworktreeは、共有のカタログや GitHub に影響させずに試すためのチェックアウトです。SpecDock は、そのリンクを張り直さず、そこから共有のカタログを読まず、そこから書きません。
+
+- 印：チェックアウトのルートの下の `spec-dock/.agent/experiment.json` があれば（リンクでも、中身が壊れていても）、そのチェックアウトを実験とみなします。最小の中身は `{"experiment_id": "<名前>", "base": "<40桁のコミット>", "sidecar": "<絶対パス>"}` で、文字列の `experiment_id`、`base`、`sidecar` だけをエラーと `canonical status` に写します。ほかのキーは読みません。`spec-dock/.agent/work-target/` には置きません。
+- 印は `spec-dock experiment create` が、実験のworktreeと sidecar の両方に書きます。手で置いた印にも下の保護は効きますが、記録がないので `experiment list`・`experiment show` には現れません。
+- 実験の中で動くのは、`canonical status`、`workspace doctor`、`worktree list`、`worktree show` の4つだけです。どれも警告 `CANONICAL_EXPERIMENT_CHECKOUT` を足し、`spec-dock canonical link` を案内しません。`--project` で印のないチェックアウトを指したときは、この4つも拒みます。
+- ほかのコマンドは（`--dry-run` でも）、何も変えずに `CANONICAL_EXPERIMENT_CHECKOUT`（終了コード3）で止まります。これはリンクの異常ではありません。受けたら、リンクを直さず、SpecDock の書込を試さず、実験の統括に返す（統括は普通のチェックアウトから扱います）。
+- `help` が示す一般の復旧の手順（`spec-dock canonical link` を含むもの）は、実験の中では従いません。`help` は実験かどうかを見ずに同じ説明を返します。
+- 普通のチェックアウトから、印のあるworktreeを `worktree remove` や `worktree bootstrap` の対象にすると、`--yes`、`--discard-ignored`、`--unlock`、`--dry-run` を付けても、何も変えずに `CANONICAL_EXPERIMENT_PROTECTED`（終了コード3）で止まります。実験のworktreeは `worktree remove` では消さず、統括が実験の手順で片付けます。
+- 別のチェックアウトで実行した `canonical link`、`worktree create`、`work start` は、今までどおり実験のリンクに触れません。
+
+### 5つのコマンド
+
+統括が、同じcloneの普通のチェックアウトから使います。実験の中では、どれも `CANONICAL_EXPERIMENT_CHECKOUT` で止まります。どれも GitHub に接続しません（`--offline` の有無で変わりません）。正本、製品の既存のブランチ、同期の登録簿、選択の記録を変えません。
+
+- `spec-dock experiment create ID ISSUE --path W --base BASE [--yes]`：ID は `exp-` で始まる英小文字・数字・ハイフン、W は新しく作る絶対パス、BASE は今の `spec-dock/canonical` の HEAD と同じ完全なコミットです。保存済みの構造から Issue の祖先を引き、BASE の木から対象と祖先の通常ファイルを、W の中の remote のない独立した Git（sidecar、`W/spec-dock/.agent/experiment-spec`）に写して初期コミットし、`W/spec-dock/initiatives` をそこへのリンクにします。正本の未コミットの変更は入らず、symlink は写しません。製品は W に detached で展開します。
+- `spec-dock experiment list`、`spec-dock experiment show ID`：記録から一覧と1件を示します。状態（`ready`、`missing`、`invalid`、`creating`、`removing`）と、編集の状態（`committed`、`staged`、`unstaged`、`untracked`、`ignored`）を分けて返します。`ready` のほかは編集してはいけません。
+- `spec-dock experiment diff ID`：初期コミットから今のファイルまでの版1のパッチ（JSON の操作の列）を返します。初期の木の複製に当てると今の内容になります。
+- `spec-dock experiment remove ID --path W [--save | --discard] [--yes]`：照合できた1つの実験の W と sidecar だけを消します。編集がある（コミットだけの変更を含む）なら `--save` か `--discard` が要ります。製品に変更があれば `--discard` でも止まります。`--save` の計画と実行は、保全先を `saved_ref`（`base` が `git_common_dir`、`relative` が `spec-dock-experiments/v1/saved/<ID>`、`experiment_id` が ID）と `disposition`（`save`）で示します。表示すると秘匿で形の変わる場所では、`saved`・`identity`・効果の対象が `null` です。`null` を cwd や「保全なし」と読みません。
+
+`--yes` がないとき、または `--dry-run` では、確かめて計画を示すだけです。`--yes` でも保護は外れません。何も変えずに止まれば、知らない ID は `EXPERIMENT_NOT_FOUND`（終了コード4）、不正・重複・不整合・保全が要る・競合は `EXPERIMENT_BLOCKED`（3）、I/O と Git の障害は `EXPERIMENT_IO_FAILED`（5）です。一部を変えてから止まれば、同じコードのまま `partial`（6）で、変えたものと残った場所を返します。
+
+### 始める前
+
+今は提案で止めます。iss-00718、iss-00715、iss-00719、iss-00716、iss-00717 の成果と、使う環境での実効の隔離を確かめた後に、実験の経路の有効化を別に決めます。それまでは、本稼働、使い捨ての環境、統括の手の作業のどれでも実験を始めません。下の手順は、有効化の後に、個々の実験の決定・委任と隔離の確認が別にそろったときだけの手順です。権限が分からないときは止めます。
+
+1. 統括が、目的、仮説、変える範囲、保つ条件、評価の方法、予算、止める条件を依頼書に固定します（下の「提案と判断の記録」の `experiment request`）。七つがそろっても、実験の許可にはなりません。
+2. 普通のチェックアウトで Base（`spec-dock/canonical` の HEAD）と保存済みの構造を確かめ、`experiment create` を `--yes` なしで計画してから `--yes` で作ります。`experiment show` で実パス、リンク、両方の印を照合します。実験の仕様を独立にレビューさせるときは、sidecar の中の実パスと sha256 を示します。
+3. 本稼働で編集させてよいのは、実験のworktreeを cwd とする Codex の workspace-write だけです。実際の profile、書ける範囲、承認の経路、ネットワークと資格情報を調べ、同じ形の使い捨ての環境で、sidecar の編集とコミットができ、正本と別の実験を直接変えられず、GitHub を更新できないことを確かめます。自動の承認を含めて権限を上げられる、または実効の権限が分からないときは、本稼働の担当を起動せず、使い捨ての環境か統括の手の作業に限ります。昇格の要求が出なかったことは、強制の証明になりません。Claude Code と、実測していない Antigravity は本稼働に使いません。
+
+### 実験の担当がしないこと
+
+- 権限の昇格、正本への書込、`gh`・push・remote の追加、印やリンクの変更、SpecDock の書込、一般の復旧の手順（`spec-dock canonical link` など）、強制の掃除はしません。止まったら統括に返します。
+- 権限の限界：SpecDock は担当を起動せず、その権限も強制しません。5つのコマンドは印と記録を照合するだけで、ホストの生の Git や OS の操作、悪意のある差し替えは止められません。隔離は、上の実行環境の確認が支えます。
+
+### 終わったら
+
+1. 統括が、正本の HEAD・状態・remote、登録簿、リンク、印、製品、ほかの実験、選択、GitHub の状態・ラベル・担当者・依存、sidecar に remote がないことを、始める前の値と照合します。予期しない差があれば、比較と削除を止めて調べます（この照合は統括が別に行います。5つのコマンドは通信しません）。
+2. `experiment diff` を確かめます。採るかどうかと正本への取り込みは、下の「正本と比べて採る」（iss-00717）で決めます（自動では正本に入りません）。
+3. 製品の変更は別に回収します。
+4. `spec-dock experiment remove ID --path W --save` を `--yes` なしで計画し、消える範囲（W と sidecar）、処置（`disposition` が `save`）、保全先（`saved_ref`）を確かめます。編集があるのに `--save` も `--discard` も付けない計画は、何も変えずに `EXPERIMENT_BLOCKED`（3）で止まります。確かめたら、同じ指定に `--yes` を加えた `--save --yes`（`spec-dock experiment remove ID --path W --save --yes`）で保全して消します。
+5. 保全先は、同じ clone の普通のチェックアウトで `git rev-parse --path-format=absolute --git-common-dir` が返す Git の管理ディレクトリ（C）の下の、`saved_ref` の `relative`（`C/spec-dock-experiments/v1/saved/<ID>/`）です。中身は記録の写し（`record.json`）、版1のパッチ（`patch.json`）、sidecar の一覧（`manifest.json`）、sidecar 全体の独立したコピー（`sidecar/`）です。案は `sidecar/` の Git から、または初期の木の複製に `patch.json` を当てて回収します。無視されたファイルも含むので公開しません。SpecDock は保全先を自動では消さず、push もしません。
+
+### 正本と比べて採る
+
+実験の案を正本に入れるかどうかは、統括が、同じcloneの普通のチェックアウトから2つのコマンドで決めます。実験の中では、どちらも `CANONICAL_EXPERIMENT_CHECKOUT`（終了コード3）で止まります。
+
+- `spec-dock experiment compare ID [--offline]`：開始時の正本（Base）、今のローカルの正本の HEAD（Current）、実験の今の中身（`experiment diff` と同じ最終状態）を、対象 Issue と祖先の範囲でパスごとに比べます。各行は `unchanged`、`current_only`（正本だけが変えた）、`experiment_only`（実験だけが変えた）、`same_change`（両側で同じ変更）、`conflict`（両側で別の変更。追加同士や編集と削除も含む）のどれかと、採れるか（`eligible`）と理由です。採れるのは、実験だけが変えた対象 Issue 直下の `requirement.cue`、`design.cue`、`plan.cue` だけです。比べた結果を固定する `comparison_sha256` を返します。読むだけで、本文を出さず、通信も同期の依頼もしません。競合も比べた結果で、終了コードは0です。
+- `spec-dock experiment adopt ID --decision D [--review R] [--yes]`：採否の記録 D で選んだ文書だけを Current に重ねた候補を、3文書まとめて `scope check` 相当で検査します。`--yes` がないとき、または `--dry-run` では計画だけを返します。計画には、選んだ文書（`selected`）、候補の3文書のパスと sha256（`candidate`）、Current から変わる受け入れ条件の要件 ID（`acceptance_changes`）、審査の鍵（`review_key`）、審査の状態（`review_state`）、実行できるか（`can_apply`）が入ります。`--offline` は計画だけで使えます。置き換えるのは、`review_key` に合う独立者の審査の記録 R を付けて `--yes` で実行したときだけです。
+
+adopt を実行すると、排他の中で実験、正本、記録、候補、同期の前提をすべて照合し直し、選んだ文書だけを1つずつ置き換えて1つの変更の束（`changeset`）にし、排他を解いて通常の同期を待ちます（最大180秒）。束が保存され、push された正本の HEAD（`saved_head`）の中身が候補と同じで、検査がもう一度通ったときだけ成功です。選ばなかった文書、祖先、実験、sidecar、記録、製品、選択、GitHub の Issue は変えません。通常の同期なので、同じカタログのほかの未保存の編集も一緒に保存・共有されることがあります。
+
+#### 前提
+
+- 実験の編集を止め、対象の Issue の通常の編集も（ほかの PC を含めて）止めてもらいます。
+- 統括は、信頼できる普通のチェックアウトから実行します。実験の担当には、正本、採否と審査の記録への書込の権限を渡しません。「始める前」で確かめた実効の権限の前提は、ここでも変わりません。
+- D と R は、実験、正本、Git の管理の外に置いた、所有者だけが読み書きできる（`chmod 600`）、リンクでない1つのファイルで、絶対パスで渡します。SpecDock はこれらを読むだけで、正本にも記録にも写しません。統括が非公開に保管します。
+
+#### 手順
+
+1. 案を見る：`spec-dock experiment show ID` と `spec-dock experiment diff ID` で、記録と案を確かめます。
+2. 正本を確かめる：`spec-dock canonical status` で同期が止まっていない・保留がないことを、`spec-dock scope show ISSUE --json` で保存済みの構造と場所を確かめます。必要なら GitHub の構造も確かめます。
+3. 比べる：`spec-dock experiment compare ID --json` の行と `comparison_sha256` を記録します。`conflict` が1行でもあれば adopt は止まります。両方の変更を保ったまま、通常の仕様の変更として別に判断します（自動では統合しません）。
+4. 採否を記録する：Base と実験で違う全てのパスについて、1回ずつ、採る（`adopt`）、採らない（`reject`）、保留（`defer`）と理由を書きます。`author` は案の作成者、`decider` は統括です（英小文字・数字・ハイフン、1〜64字）。時刻は UTC です。採るものがなければ記録だけを残して終わり、adopt は呼びません。
+
+   ```json
+   {
+     "version": 1,
+     "experiment_id": "exp-a",
+     "issue": "iss-00123",
+     "comparison_sha256": "<compare の値>",
+     "author": "experimenter-1",
+     "decider": "coordinator",
+     "decided_at": "2026-12-15T00:00:00Z",
+     "items": [
+       {"path": "<compare の行の path>", "choice": "adopt", "reason": "<理由>"}
+     ]
+   }
+   ```
+
+5. 計画する：`spec-dock experiment adopt ID --decision D` で、`selected`、`candidate`、`acceptance_changes`、`review_key` を確かめます（`review_state` は `required`、`can_apply` は false）。
+6. 独立に審査してもらう：統括は、候補の3文書の実物と `candidate` の sha256 を照合して、案の作成者でも統括でもない独立者に渡します。受け入れ条件が変わるときは、元の条件、実験のときの試験の結果、変えた理由も渡します。独立者は、`acceptance_changes` の全ての要件 ID について、変える必要と、元の狙いと同等以上の検証を保てる根拠を審査し、合格のときだけ記録 R を返します。条件が変わらなくても、`"conditions": []` と合格が要ります。
+
+   ```json
+   {
+     "version": 1,
+     "review_key": "<計画の値>",
+     "reviewer": "reviewer-1",
+     "reviewed_at": "2026-12-15T01:00:00Z",
+     "verdict": "pass",
+     "evidence": "<審査の原記録の参照>",
+     "conditions": [
+       {"id": "R-01", "reason": "<変える必要>", "original_result": "<元の試験の結果か、未実施の理由>", "assessment": "<同等以上と言える根拠>"}
+     ]
+   }
+   ```
+
+   SpecDock が確かめるのは、書式、`review_key`、3者の ID が別であること、判定、要件 ID の過不足までです。本人であること、理由の妥当さ、過去の失敗を隠していないことは、統括が依頼と戻りの経路と原記録で確かめます。
+7. 審査を付けて計画し直す：`spec-dock experiment adopt ID --decision D --review R` で `review_state` が `passed`、`can_apply` が true になることを確かめます。
+8. 実行する：`spec-dock experiment adopt ID --decision D --review R --yes --json`。成功すると `changeset` と `saved_head` が入ります。
+9. 確かめる：`spec-dock scope check ISSUE` が通り、`saved_head` の正本の3文書が `candidate` の sha256 と同じことを確かめます。
+
+確かめている間や審査の間に正本が進んだら（別の Scope の保存でも）、`comparison_sha256` が変わるので、手順3の比較からやり直します。審査の後で記録や候補を変えたときも、審査からやり直します。
+
+#### 残す記録
+
+統括は、D、R、検査の結果、各手順の終了時の JSON を対応づけて非公開に残します。採らないもの、保留にしたもの、比べるしかできないもの（説明資料、報告、祖先、Markdown など）も、理由と次の判断者を残します。
+
+#### 止まったとき
+
+- 何も変えずに止まれば、知らない ID は `EXPERIMENT_NOT_FOUND`（4）、古い比較値・`conflict`・未保存の変更・記録や審査や候補の検査の不合格・秘匿で値が変わるときは `EXPERIMENT_BLOCKED`（3）、I/O と Git の障害は `EXPERIMENT_IO_FAILED`（5）です。原因を直し、比較からやり直します。
+- 秘匿で止まったときは、`experiment diff` や手の写しで迂回して取り込みません。
+- 置き換えた後で止まれば `partial`（6）です。保存を確かめられなければ `CANONICAL_SAVE_UNCONFIRMED`、保留があれば `CANONICAL_SAVE_HELD`、保存版が候補と違えば `EXPERIMENT_BLOCKED` で、置き換えた文書、変更の束の名前、確かめた版を返します。同期が一部を既に共有していることがあります。機械的に再実行せず、正本を Git で巻き戻しません。`spec-dock canonical status`、変更の束、保存済みの値、競合のコピー（`*.conflict-*`）、実験を先に確かめてから、次の操作を決めます。
+
+#### 片付け
+
+採否を決めた後、または回収が要るときは、対象と実パスを非公開で確かめ、`spec-dock experiment remove ID --path W --save` を `--yes` なしで計画してから、別に `--yes` で実行します。これは実験の worktree と sidecar を消す操作です。adopt はどれも消さず、保全したものを入力にも成功の条件にもしません。保全したものの置き場と表示の案内は「終わったら」と `experiment remove` の説明に従います（iss-00747 で直します）。
+
+### 提案と判断の記録
+
+統括が、通常の依頼に添える実験の条件を提案の時に一つの版に固定し、試行ごとの判断を1行ずつ追記し、後から一つの参照で両方を読み返すための3つのコマンドです。同じcloneの普通のチェックアウトから使い、実験の中（実験のworktree と sidecar）では、どれも `CANONICAL_EXPERIMENT_CHECKOUT`（終了コード3）で止まります。
+
+- `spec-dock experiment request ID --stdin [--yes]`：依頼の一版を固定します。実験をまだ作っていなくても固定でき、実験の予約も作成もしません。
+- `spec-dock experiment record ID --stdin [--yes]`：最新の依頼の版に対する判断を一件、追記します。測定の判断（`"mode": "measurement"`）と停止の判断（`"mode": "stop"`）があります。
+- `spec-dock experiment history ID`：その ID の全履歴を保存の順に返します。`spec-dock experiment history ID --ref H` は、行の sha256 が H の一件と、判断ならその依頼の行を先に返します。読むだけで、`--yes` は使えません。
+
+入力は標準入力の EOF までの UTF-8 の JSON の object 一つです。端末からは受けず、質問もしません。`--yes` がないとき、または `--dry-run` では、同じ検査をして保存する予定の1行を示すだけです（`planned`）。どのコマンドも GitHub に接続せず、正本、製品、Git の ref と index、実験の記録と印、選択、同期の登録簿を変えません。履歴は製品の Git の管理ディレクトリの中の、この clone だけの非公開の記録で、clone を消すと失われます。
+
+#### 許可にはならない
+
+結果には必ず `"execution_authorized": false` が入ります。依頼を固定しても、判断を記録しても、`--yes` を付けても、許可の根拠（`authority_ref`）を書いても、実験は始まらず、許可を示す結果も返しません。今は提案で止めます（上の「始める前」）。iss-00718、iss-00715、iss-00719、iss-00716、iss-00717 の成果と、使う環境での実効の隔離を確かめた後に、実験の経路の有効化を別に決めます。有効化の後も、個々の実験には決定・委任と隔離の確認が別に要ります。権限が分からないときは止めます。実験の担当には、この履歴への書込の権限を渡しません。新しい3つのコマンドは、仕様の Git の操作、製品への取り込み、GitHub の操作、権限の拡張をしません。
+
+#### 依頼の版を固定する
+
+架空の通常の依頼（`brief` の `ref` と、その原ファイルの生のバイトの sha256）に添える例です。`code`（製品）と `base`（正本）は、`git:` に続く40桁か64桁の完全なコミット ID、または `sha256:` に続く、そのコミットの生の本文（`git cat-file commit` の出力の全バイト）の sha256 です。`worktree` は専用の worktree の正規の絶対パスです。
+
+```json
+{
+  "version": 1,
+  "experiment_id": "exp-bore-a",
+  "revision": 1,
+  "brief": {"ref": "briefs/2026-12-15-bore.md", "sha256": "29a8825bd242f14386ee528d76e0e8f1e38f3c8c4047d7b2d6df7493368a17d0"},
+  "assignee": "experimenter-1",
+  "issue": "iss-00123",
+  "code": "git:1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b",
+  "base": "git:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+  "worktree": "/srv/experiments/exp-bore-a",
+  "authority_ref": "decisions/2026-12-15-bore.md#1",
+  "terms": {
+    "purpose": "次の版の穴の内径を決める",
+    "hypothesis": {"prediction": "内径を0.2 mm広げると締め代が基準から20%以上減る", "refuted_if": "必須条件に合格した案の締め代が8.0 mmを超える"},
+    "change": ["穴の内径"],
+    "keep": ["外形寸法", "取付穴の位置"],
+    "evaluation": {
+      "metric": "締め代",
+      "method": "同じ治具で3回測った中央値",
+      "criterion": {"operator": "le", "value": "8.0", "unit": "mm"},
+      "mandatory_checks": "外形寸法と取付穴の位置の検査に合格"
+    },
+    "budget": {"trials": 3, "seconds": 7200, "cost": 0, "cost_unit": "円"},
+    "stop": ["必須条件の検査に一つでも落ちた", "予算のどれかに達した", "測定資料を保全できない"]
+  },
+  "check": {"by": "coordinator", "settled": true, "observable": true, "consistent": true}
+}
+```
+
+`terms` の七つの欄です。
+
+- **B1** `purpose`：結果によって決めること。
+- **B2** `hypothesis`：予想（`prediction`）と、外れたと分かる観測（`refuted_if`）。反証の条件のない仮説は着手できません。
+- **B3** `change`：変えてよい対象。
+- **B4** `keep`：保つ対象と条件。`change` と同じもの（表記の揺れを含む）を両方に書けません。
+- **B5** `evaluation`：測る対象、測り方、合否の線（`criterion`。`lt`・`le`・`eq`・`ge`・`gt`、十進の値、単位）、必須条件の検査。閾値だけで必須条件の検査を省きません。
+- **B6** `budget`：試行の回数、秒、費用（最小単位の整数）と単位。追加の費用がゼロでも書きます。
+- **B7** `stop`：止める条件。最初に一つでも成り立ったら止めます。
+
+次の三つの不足が一つでもあれば、着手できません。
+
+- 未確定：頭の項目や七欄の一つでも欠ける・空白だけ、または「未定」「未確定」「適宜」「TBD」「十分に小さい」のような値。
+- 観測できない：反証できない仮説、実際に測れない線や測り方。
+- 矛盾：同じ対象を変えると保つの両方に書く、予算と止める条件が食い違う、別名や包含で衝突する。
+
+形の検査で拒むのは、欠け・空白・決まった語・重複などだけです。文の意味は統括が通常の依頼と七欄を通読して確かめ、全ての項目が確定し、観測でき、矛盾しないときだけ `check` の `settled`、`observable`、`consistent` を true にします。未解決なら true にせず固定しません。`--yes` でも検査は外れません。後で不足が分かったら、その版では着手も続行もしません。
+
+条件を変えるときは、その版での判断を記録し切ってから止め、新しい版（`revision` を1つ増やす）を固定し直します。予算だけの変更も別の版にし、統括がもう一度確かめます。同じ版は上書きできず、以前の判断は以前の版に結び付いたまま残ります。次の版の予算には、従前の消費を引いた残りか、別に決めた新しい枠だけを書きます（予算は自動で延長しません）。実験を作る前に固定した提案と、後で `experiment create` した実験の条件が違えば、作った後の場所と基点で新しい版を固定します。登録済みの場所や基点を変えて試し直すときは、新しい ID にします。
+
+#### 測る前の再照合
+
+測るたびに、その前に次を照合します。違いがあれば測らずに止め、停止の判断を残すか、新しい版を固定し直します。
+
+1. `spec-dock experiment history ID --json` の全件から、最新の依頼の版とその行の sha256 を特定します。
+2. `spec-dock experiment show ID` と現物（worktree、sidecar、製品と正本の基点）に対して、固定した版の ID、Issue、worktree、`code`、`base`、担当、七欄、前提を全て照らします。
+3. 測定の判断は、登録済みで `ready` の実験にだけ記録できます。登録と依頼が一致しない、`creating`・`removing`・`removed`、実体の不一致では拒まれます。
+
+#### 測る順
+
+一つの試行は、反証の条件を確かめ、同じ条件で基準値を測り、変えてよい範囲で最小の変更をし、同じ条件で実測し、合否の線と必須条件で判定する、の順に進めます。測定資料と成果は非公開で保全し、その所在と sha256 を記録に書きます。SpecDock は参照を開かないので、統括が別に保全・照合します。比べるのは必須条件に合格した案どうしを同じ条件で測ったものだけです。全ての案が失格、または同点なら勝者を作りません。
+
+#### 判断を記録する
+
+試行のたびに、判断を一件ずつ記録します。同じ試行に別の判断を追記できますが、同じ `decision_id` は二度記録できません（同じ内容の再送も拒みます）。訂正は、元の行の参照を `reason` に書いた新しい判断です。`revision` と `request_sha256` は最新の依頼の版とその行の sha256 に合わせます（例の値は、`experiment request --yes` の結果か `history` の行の `sha256` に置き換えます）。`spent` と `remaining` は、その版での累計と残りです。累計は前の判断より減らせず、上限を超えても実際の累計を残し、残りは0にします。
+
+基準10 mm、20%以上減（8.0 mm以下）、必須条件に合格、の三つの結果の例です。支持（7 mm）：
+
+```json
+{
+  "version": 1,
+  "mode": "measurement",
+  "experiment_id": "exp-bore-a",
+  "revision": 1,
+  "request_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+  "trial_id": "t1",
+  "decision_id": "d-t1-1",
+  "at": "2026-12-16T10:00:00+09:00",
+  "decider": "coordinator",
+  "stage": "判定",
+  "decision": "仮説を支持する結果として記録",
+  "reason": "必須条件に合格し、基準10 mmに対して7 mmで30%減",
+  "evidence": {
+    "artifact_ref": "exp-bore-a の案1",
+    "artifact_version": "git:2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c",
+    "measurement_ref": "measurements/bore-t1.csv",
+    "measurement_sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+    "baseline_at": "2行目の締め代",
+    "actual_at": "3行目の締め代"
+  },
+  "baseline": "10 mm",
+  "actual": "7 mm",
+  "validity": "valid",
+  "result": "支持",
+  "spent": {"trials": 1, "seconds": 1800, "cost": 0},
+  "remaining": {"trials": 2, "seconds": 5400, "cost": 0},
+  "next": "t2 を同じ治具で測る"
+}
+```
+
+反証（9 mm）：
+
+```json
+{
+  "version": 1,
+  "mode": "measurement",
+  "experiment_id": "exp-bore-a",
+  "revision": 1,
+  "request_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+  "trial_id": "t2",
+  "decision_id": "d-t2-1",
+  "at": "2026-12-16T11:00:00+09:00",
+  "decider": "coordinator",
+  "stage": "判定",
+  "decision": "仮説を反証する結果として記録",
+  "reason": "必須条件に合格し、基準10 mmに対して9 mmで10%減。8.0 mmを超える",
+  "evidence": {
+    "artifact_ref": "exp-bore-a の案2",
+    "artifact_version": "git:3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d",
+    "measurement_ref": "measurements/bore-t2.csv",
+    "measurement_sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+    "baseline_at": "2行目の締め代",
+    "actual_at": "3行目の締め代"
+  },
+  "baseline": "10 mm",
+  "actual": "9 mm",
+  "validity": "valid",
+  "result": "反証",
+  "spent": {"trials": 2, "seconds": 3600, "cost": 0},
+  "remaining": {"trials": 1, "seconds": 3600, "cost": 0},
+  "next": "t3 を同じ治具で測る"
+}
+```
+
+判定不能（実測が欠けた）：
+
+```json
+{
+  "version": 1,
+  "mode": "measurement",
+  "experiment_id": "exp-bore-a",
+  "revision": 1,
+  "request_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+  "trial_id": "t3",
+  "decision_id": "d-t3-1",
+  "at": "2026-12-16T12:00:00+09:00",
+  "decider": "coordinator",
+  "stage": "判定",
+  "decision": "判定できない結果として記録",
+  "reason": "治具の故障で実測が欠けた。欠測をゼロで埋めない",
+  "evidence": {
+    "artifact_ref": "exp-bore-a の案3",
+    "artifact_version": "git:4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e",
+    "measurement_ref": "measurements/bore-t3.csv",
+    "measurement_sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+    "baseline_at": "2行目の締め代",
+    "actual_at": "3行目の締め代（欠測）"
+  },
+  "baseline": "10 mm",
+  "actual": null,
+  "validity": "missing",
+  "result": "判定不能",
+  "spent": {"trials": 3, "seconds": 5400, "cost": 0},
+  "remaining": {"trials": 0, "seconds": 1800, "cost": 0},
+  "next": "回数の上限に達したので止め、統括が次の版を決める"
+}
+```
+
+`validity` は、基準値と実測の両方があれば `valid` か `invalid`、どちらかが欠ければ `missing`（欠けた値は `null`）です。`missing` と `invalid`（分母がゼロなど無効な観測）は判定不能だけにでき、成功にしません。差が決まらなければ `valid` でも判定不能にできます。意味、必須条件、証拠の位置が実在することは、判断者が確かめて `reason` に根拠を残します。
+
+#### 測れないまま止める
+
+依頼を固定した後、着手の前に不足が分かった、成果が出る前に時間が切れた、隔離や実体の異常で照合できない、というときは停止の判断を残します。停止は、実験の登録がなくても、作成・削除の途中や削除の後でも、履歴にある依頼に結び付けられます。台帳や実験の実体は照合しないので、停止の行は未照合です。測定の結果や、実験との対応の証明に使いません。
+
+```json
+{
+  "version": 1,
+  "mode": "stop",
+  "experiment_id": "exp-bore-a",
+  "revision": 1,
+  "request_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+  "trial_id": "before-trial",
+  "decision_id": "d-stop-1",
+  "at": "2026-12-16T09:00:00Z",
+  "decider": "coordinator",
+  "stage": "着手前",
+  "decision": "停止",
+  "reason": "治具の校正記録がなく、測り方が観測できないと分かった。成果と測定資料はない",
+  "evidence": {
+    "artifact_ref": null,
+    "artifact_version": null,
+    "measurement_ref": null,
+    "measurement_sha256": null,
+    "baseline_at": null,
+    "actual_at": null,
+    "stop_ref": {"ref": "notes/exp-bore-a-stop.md", "sha256": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d", "location": "1行目"}
+  },
+  "baseline": null,
+  "actual": null,
+  "validity": "unverified",
+  "result": "判定不能",
+  "spent": {"trials": 0, "seconds": 0, "cost": 0},
+  "remaining": {"trials": 3, "seconds": 7200, "cost": 0},
+  "next": "依頼を見直し、新しい版で固定し直すかを統括が決める"
+}
+```
+
+- `decision` は「停止」、`result` は「判定不能」、`validity` は `unverified` だけです。
+- `stop_ref` は必須です。中断の根拠の非公開の資料（時間切れの時計の記録、依頼の不足箇所、印の照合の失敗の診断など）の所在、原バイトの sha256、箇所を書きます。資料がないときも、統括が観測した事実だけのメモを保全して参照します。
+- 試行の ID を予定していればそれを使い、まだなければ予約語の `before-trial` を使います（停止だけに使え、試行をしたことを表しません）。
+- 成果の組（`artifact_ref`・`artifact_version`）と測定資料の組（残りの4つ）は、ないものを `null` にします。測定資料がなければ `baseline` と `actual` も `null` です。欠けた事情は `reason` に書きます。
+- 消費が分からない軸（例：隔離の異常で秒が分からない）は、その軸の `spent` と `remaining` を対で `null` にし、理由を書きます。その後は直近の既知の値を累計の下限とし、消費を確かめるまで測定を再開せず、残りを予算に使いません。
+- 測定の判断が拒まれたとき、自動で停止の判断に変えません。履歴そのものが信用できないときは停止も書けません。止めて資料を保全し、履歴を確かめてから記録します。
+
+#### 日誌には参照だけ
+
+正本はこの履歴の一か所です。統括の日誌には判断の内容を写さず、clone の識別（統括が決めたその clone を特定する名前や絶対パス）と、`spec-dock experiment history ID --ref H` の参照だけを書きます。H は `--yes` で保存した後の行の sha256 です（計画の値は保存前なので使いません）。同じ clone の別の普通のチェックアウトからも、同じ参照で、その一行と当時の依頼の版を読み返せます。判断を使う前に、その版と前提、証拠を照らします。実験の担当は証拠だけを統括に返し、記録は統括が書きます。実験の外の方法（どの手順を選ぶかなど）の判断は、通常の依頼書と仕様に残します。採否と独立の審査は上の「正本と比べて採る」（iss-00717）の別の手続きで、試行の判断の行から自動では採用しません。
+
+#### 止まったときと削除の後
+
+- 何も変えずに止まれば `failed` で、`effects` は空です。引数の誤りは2、知らない ID（登録のない測定、履歴のない判断、履歴のない `history`、ない `--ref`）は `EXPERIMENT_NOT_FOUND`（4）、入力の不備、版・登録の不一致、未完了・`removed`、危険な置き方、破損、秘匿で値が変わる、排他の競合は `EXPERIMENT_BLOCKED`（3）、I/O と Git の障害は `EXPERIMENT_IO_FAILED`（5）です。エラーは入力の本文を出さず、項目の名前と理由、照合の手順を示します。
+- 公開の後で止まれば、同じコードのまま `partial`（6）で、確かめられた変更は `succeeded`、確かめられないものは `unknown` です。応答がなかったときも含め、自動で再送しません。`spec-dock experiment history ID` で直前の版、判断の ID、行の sha256 を突き合わせてから次を決めます。残った一時ファイルを採用せず、履歴を手で直さず、空の履歴で作り直しません。
+- `experiment remove` で実験を消しても、履歴は消えず、同じ参照で読めます。`history` は過去に入力された値として返し、今の実験と一致するとは言いません。削除の後は測定の判断を記録できず、停止の判断だけを残せます。行の改変や欠落で照合できなければ、正しい履歴として返しません。以前の参照があれば、末尾が失われたことも分かります。ファイル全体の消失や末尾ごとの切り詰めは履歴だけでは分からないので、日誌の参照と照らします。参照が失われても初版を入れ直さず、保全して調べます。
+
+### 消える条件
+
+- `git clean -ffdx`、`git worktree remove --force`、worktree のディレクトリを消すことは、印と、sidecar の仕様・履歴・無視されたメモを消します（`git clean -nffdx` で候補に入ることを確かめられます）。保全しないで掃除しません。
+- `--discard` は、sidecar の案・履歴・無視されたファイルを捨てる明示の指定です。
+- 保全先も、clone ごと消せば失われます。
+
+### 止まったときの回収
+
+作成や削除の途中で止まったとき（`partial`、`creating`・`removing` のまま、`missing`・`invalid`）、SpecDock は自動で消したり続けたりしません。
+
+1. 実験の編集を止めます。
+2. 統括が、`experiment show` の記録、`git worktree list`、両方の印、保全先を突き合わせます。
+3. 残った W と sidecar を別の媒体にコピーし、保全を確かめます。途中の保全先は上書きせず退避します。
+4. 記録を手で `ready` にしません。リンクを直さず、`git clean` や `worktree remove` で消しません。
+5. 作り直すときは、別のIDと新しい場所で作ります。孤立した Git の管理情報の修復は、個別に判断します。
+
+途中で止まった `experiment` のエラーは、ID と段階（`stage`）、分かれば `saved_ref` を詳細に示します。`--save` の途中で止まった実験は、保全に失敗すれば `ready`、`removing` を書いた後なら `removing` のままで、どちらも W は消しません。削除を始めた後で止まったときは、W が残ったとは限りません。`--yes` で続けず、上の手順で統括が突き合わせます。
+
+#### 旧表示からの回収
+
+`saved_ref` を示さない古い版の出力しかないとき（旧版で削除済みの ID を含む）は、表示された絶対パスをそのまま使いません。
+
+1. 実行した製品の clone の普通のチェックアウトで `git rev-parse --path-format=absolute --git-common-dir` を実行し、C を確かめます（C は公開しません）。
+2. ID について、C の下の `spec-dock-experiments/v1/records/<ID>.json` の `saved` の原値が `C/spec-dock-experiments/v1/saved/<ID>` と一致することを確かめます。
+3. その保全先の `record.json` の ID・Base・`initial`、`manifest.json`、`patch.json`、`sidecar/` のコピーを照合してから、案を回収します。
+4. 別の clone、リンク、不一致、不明、途中のときは、自動で当てたり消し直したりせず、統括が退避して調べます。記録の原値や無視されたファイルは共有しません。
 
 ## Linux とコンテナ
 
@@ -148,6 +564,8 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
 | `CANONICAL_PATH_OCCUPIED`、`CANONICAL_LINK_OCCUPIED` | 3 | 示したパスの中身を確かめて退避してから `spec-dock canonical link`（SpecDock は消さない）。worktree の登録だけが残っているときは、確かめてから `git worktree remove` か `git worktree prune` を自分で実行する |
 | `CANONICAL_INSIDE_CATALOG` | 3 | チェックアウトのルートで実行するか、`--project <チェックアウト>` を付ける |
 | `CANONICAL_SANDBOX_DENIED` | 3 | サンドボックスの外（普通の端末）で同じコマンドを実行する |
+| `CANONICAL_EXPERIMENT_CHECKOUT` | 3／警告（`canonical status`、`workspace doctor`、`worktree list`、`worktree show`） | 実験のworktreeの中です（リンクの異常ではない）。リンクを直さず、SpecDock の書込を試さず、実験の統括に返す（上の「実験のworktree」） |
+| `CANONICAL_EXPERIMENT_PROTECTED` | 3（`worktree remove`、`worktree bootstrap`） | 対象は実験のworktreeです。消さずに、実験の統括に返す（統括が実験の手順で片付ける） |
 | `CANONICAL_LOCK_BUSY` | 3 | しばらく待って同じコマンドを実行する |
 | `START_LOCK_BUSY` | 3 | 同じクローンで別の `work start` か `branch switch` が動いている。しばらく待って同じコマンドを実行する（Git を直接使わない） |
 | `OS_ACCESS_DENIED` | 警告（`canonical link`、`status`）／`last_error` | 定期の実行がカタログを読めない。macOS はプライバシーの保護の許可（上の「同期が止まったとき」）、ほかは示したパスの権限を確かめる |
@@ -182,6 +600,10 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
 | `CANONICAL_STATE_ROOT_MISMATCH` | 3（`link`）／警告（`status`） | そのジョブの状態の置き場（リンクしたときの `XDG_STATE_HOME`）で実行するか、そこに登録したカタログを先に `spec-dock canonical remove` |
 | `CANONICAL_SCHEDULER_FAILED` | 6（partial） | 示した出力を確かめて `spec-dock canonical link` |
 | `CANONICAL_WRITE_INCOMPLETE` | 6（partial）／失敗 | 書くコマンドが途中で止まった。`effects` の `succeeded`、`unknown`、`not_attempted` を確かめ、GitHub とカタログの今の状態を見てから、`recovery` の手順に従う（同じコマンドの再実行で続きから進むものが多い） |
+| `CANONICAL_NOT_REGISTERED` | 3 | 登録パスと状態の置き場を確かめます |
+| `CANONICAL_REGISTRATION_ACTIVE` | 3 | `spec-dock canonical status` と通常の `canonical remove --dry-run` で確認します |
+| `CANONICAL_UNREGISTER_UNSAFE` | 3 | 重複、リンク、所有者、権限、競合を調べ、不明なファイルは退避します |
+| `CANONICAL_UNREGISTER_FAILED` | 5 または 6（partial） | 登録と残存状態の両方を調べ、[復旧手順](#廃止した登録を外す)に従います |
 | `CANONICAL_REMOVE_FAILED` | 6（partial） | `spec-dock canonical status` で確かめてから `spec-dock canonical remove --yes` |
 | `CANONICAL_NOT_HELD` | 3 | `spec-dock canonical status` の `changes.holds` のパスを指定する |
 | `CANONICAL_NOT_RESTORABLE` | 3 | ファイルを自分で直すか消す。保存してよければ `spec-dock canonical accept <パス>` |
