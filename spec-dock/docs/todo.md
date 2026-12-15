@@ -79,6 +79,8 @@ spec-dock todo show owner/name/t-7k3m
 - 集まるのはこのPCの登録簿に載ったカタログだけです。`canonical link --no-schedule` でリンクしたカタログは入りません。
 - `spec-dock dashboard summary` の `todos` に、そのリポジトリの開いている数、止めている数、期限切れの数が出ます。
 
+`TODO_REPOSITORY_UNREADABLE` が出たら、一時切断や権限の問題を先に確認します。廃止済みで登録だけ残る場合は、一覧の該当行や `show` の案内にある `spec-dock canonical unregister --catalog PATH --state-root ROOT --dry-run` で対象と失う同期情報を確認します。[登録を外す前の注意](canonical.md#廃止した登録を外す)を読み、現役の登録は外さないでください。
+
 ## 外部の道具から読む
 
 ダッシュボードやほかの道具は、`todos/` の JSON を読んで使えます。

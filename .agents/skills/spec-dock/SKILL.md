@@ -26,6 +26,7 @@ Choose package update, static installation/update, or lifecycle operation accord
 - 仕様は `spec-dock/initiatives/` にある。普通のファイルとして読み書きする。
 - 仕様は Git で扱わない（`git add`、`commit`、`stash`、`reset`、`checkout`、`clean` を仕様に使わない）。保存と共有は、1〜2分のうちに自動で行われる。
 - 仕様が見えない、またはリンクの異常を示されたときは、`spec-dock canonical link` を実行する。サンドボックスの中で拒否されたら、利用者に、普通の端末での実行を頼む。
+  - `CANONICAL_EXPERIMENT_CHECKOUT`、`CANONICAL_EXPERIMENT_PROTECTED` はリンクの異常ではない（実験のworktree。印は `spec-dock/.agent/experiment.json` で、あれば中身によらず実験とみなす。最小の中身は文字列の `experiment_id`・`base`・`sidecar` で、エラーと `canonical status` に表示するだけ）。リンクを直さず、SpecDock の書込を試さず、`help` の一般の復旧の手順にも従わず、実験の統括に返す。
 - 読み書きを拒否されたときは、`spec-dock canonical status` が示す1行の設定を、利用者に伝える。自分でツールの設定を変えない。
 - 検索では、パスを明示する（`rg 語 spec-dock/initiatives/`、コードと一緒なら `rg 語 . spec-dock/initiatives/`）。
 - Scope のディレクトリは `spec-dock/initiatives/<区切り>/<ID>/`（区切りは番号の千ごとの範囲。例 `spec-dock/initiatives/00000-00999/iss-00454/`）に平らに並ぶ。場所は `spec-dock scope show <ID> --json` の `path` で確かめる。親、子、依存は、ディレクトリの位置ではなく `spec-dock scope show <ID> --json` で確かめる。
@@ -88,7 +89,7 @@ Author canonical Requirement, Design, Plan, Report and accepted ADR when request
 
 ## Destructive boundary
 
-Require an exact target and destructive result in the request or approved plan for `scope delete`, `installation uninstall`, `worktree remove` and `canonical remove`. Understand project-owned `make init` effects before executing bootstrap. Once authorized, execute and verify rather than returning the command for manual entry. Reconfirm only if the actual scope materially exceeds the authorization. Keep any repository human PR merge gate.
+Require an exact target and destructive result in the request or approved plan for `scope delete`, `installation uninstall`, `worktree remove`, `canonical remove`, and `canonical unregister`. For unregister, the request or approved plan must explicitly name the exact registered catalog path and authorize deleting its registration and sync state. A diagnostic or `--yes` alone grants no permission. Understand project-owned `make init` effects before executing bootstrap. Once authorized, execute and verify rather than returning the command for manual entry. Reconfirm only if the actual scope materially exceeds the authorization. Keep any repository human PR merge gate.
 
 ## Failure and protected data
 
