@@ -33,6 +33,8 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
 - `canonical link` はクローンごとに1回で足ります。何度実行しても同じ結果です。`spec-dock worktree create` と `spec-dock work start` で作ったworktreeには、自動でリンクを置きます。`git worktree add` で作ったworktreeと新しいクローンでは、`canonical link` を1回実行します。
 - `canonical link` が書くもの：カタログのworktree（lock 付き）、`.git/info/exclude` の無視の3行、`.git/config` の取得の対象（`git remote set-branches --add origin spec-dock/canonical`）、手元のブランチ `spec-dock/canonical` の付け替え（`update-ref`）、リンク、状態の置き場の登録簿と基準、定期の実行（macOS は launchd、systemd の Linux はユーザーのタイマー、ほかは常駐のプロセス）。
 - `canonical link --no-schedule` は、登録簿に載せず、定期の実行も作りません（予行演習で使う）。基準は記録します。登録済みのカタログに `--no-schedule` を付けても登録は外れません。外すのは `canonical remove` です。
+- macOS では一時の `HOME` に変えても、同じ利用者の launchd ジョブを操作できます。再現には隔離したクローンと `canonical link --no-schedule` を使い、サービス管理コマンドは記録用の偽物に差し替えてください。pytest の外でも実ジョブの操作は避けてください。
+- `LAUNCHD_CONTEXT_MISMATCH`（終了3）が出たら、OS に登録された本人の HOME、通常の `~/Library/LaunchAgents` とその plist、既定の `~/.local/state/spec-dock` に戻してやり直してください。独自の `XDG_STATE_HOME` は、そのジョブの plist に同じ状態の置き場が記録済みの場合だけ使えます。
 - `canonical status` の項目：`catalog`、`link`、`exclude`、`access`、`tools`、`sync`、`changes`、`format`、`git`、`snapshot`、`structure`。問題ごとに `next_step` を示します。読むだけなので、問題があっても終了コード0です。
 - `structure` の形は `{status: ok / problem / unavailable, next_step, snapshot, anomalies: [{code, severity, message, details}]}` です（最初の版の `misplaced` は `anomalies` に置き換わりました）。`--structure` を付けたときだけ埋まります（`SCOPE_DIRECTORY_MISSING`、`SCOPE_ISSUE_MISSING`、`SCOPE_KIND_CHANGED`、`SCOPE_DIRECTORY_MISPLACED`）。
 - 取り外しは `spec-dock canonical remove --yes`（このクローンのリンク、カタログ、除外、登録を外す。未保存か未pushがあれば止まる。ブランチは消さない）。破壊的な操作なので、対象と結果を明示して指示します。
@@ -527,6 +529,8 @@ adopt を実行すると、排他の中で実験、正本、記録、候補、�
 - `--offline` を付けた読むコマンドは、GitHub に何も送らず、保存したスナップショットを古いもの（警告 `GITHUB_SNAPSHOT_STALE`）として示します。`--source github --offline` は止まります。`canonical sync` と `canonical resume` は `--offline` を受け付けません。
 - GitHub につながらないとき、読むコマンドは古いスナップショットで示し、`GITHUB_SNAPSHOT_STALE` を警告に入れます。書くコマンドは書く前に止まります。
 
+構造の図の「依存が循環しています」は、リポジトリ全体のエラーです。`spec-dock workspace sync --source github --json` の `data.findings` を見ます。`details.edges` で `kind` が `dependency` の辺の `declared_by`（宣言元）と `to`（前提）を確かめ、不要な宣言だけを `spec-dock dependency remove` で外します。取り直して `spec-dock workspace validate` で確かめます。[依存の循環を調べて解消する](reference_cli.md#依存の循環を調べて解消する)に例があります。
+
 ## 制約
 
 - mainのチェックアウトが sparse-checkout だと、カタログがその設定を引き継ぎ、仕様が見えないことがあります。カタログでは sparse-checkout を使わないでください。
@@ -541,6 +545,7 @@ adopt を実行すると、排他の中で実験、正本、記録、候補、�
 
 - `spec-dock canonical check [--commit REV]` は、コードのツリーのコミットに仕様のパス、`.canonical` の下のパス、`.meta.json` がなく、版4の宣言、配布資産、無視の3行、版のファイルがそろうかを確かめます。ネットワークと GitHub のトークンなしで動き、問題はパスと次の1手付きで終了コード7です。
 - ワークフローの見本は `spec-dock/docs/ci/spec-dock-check.yml` です。`spec-dock/system/spec-dock-version` の版のタグ（`v0.5.0` など）の SpecDock を入れて `canonical check` を実行します。版のタグは 0.3.0 から作るので、見本は 0.3.0 以降の配布資産で使います（0.2.4 の版のファイルのままでは入れる段階で失敗します）。
+- 版のずれは、検査するコミットの版印が既知の旧版だけなら `SPEC_DOCK_VERSION_MISMATCH` の警告で終了コード0、配布資産の違反（`STATIC_ASSET_INVALID` など）は `CANONICAL_CHECK_FAILED` で終了コード7です。見るのはコミットだけで、未コミットの差は結果を変えません。見本は版印のタグの本体で検査するので、共有の最新版との差は検査しません。タグがなければ検査の前の導入の失敗（未検査）、タグの内容が版と対応しなければ保留とし、どちらも切替の合格にはしません（[導入・移行・保全](migration.md#static資産の更新削除)）。
 - 検査は PR をきっかけに動き、結果を PR に表示します。人は通過を確かめてからマージします。
 
 ## CI の費用と、見本の合わせ方
@@ -580,7 +585,9 @@ adopt を実行すると、排他の中で実験、正本、記録、候補、�
 | `CANONICAL_CHECK_FAILED` | 7 | 失敗ごとに示したパスを、既定のブランチから外す（下の `canonical check` の失敗の種類） |
 | `SPEC_PATH_TRACKED`、`CATALOG_PATH_TRACKED`、`SCOPE_METADATA_TRACKED` | 7（`canonical check` の失敗） | 示したパスを、コードのブランチから外すPRを作る |
 | `WORKSPACE_NOT_MIGRATED`、`WORKSPACE_DECLARATION_INVALID` | 7（同上） | 宣言を版4の正しい形にする（移行の `cut` のブランチを使う） |
-| `STATIC_ASSET_INVALID`、`SPEC_DOCK_VERSION_MISMATCH` | 7（同上） | `spec-dock installation update` で配布資産を上げる。知らない中身は手でマージする |
+| `STATIC_ASSET_INVALID` | 7（同上） | 凍結・未確認でない許可された対象だけ、`spec-dock installation update` で配布資産を上げる。知らない中身は手でマージする |
+| `SPEC_DOCK_VERSION_MISMATCH` | 警告（`canonical check` で既知の旧版だけなら終了コード0。閲覧と `installation show`）／3（通常の変更の入口。`effects` は空）／6（partial。操作を始めた後に止まった） | 本体と版印の版がずれている。`details.next_step` と `installation show` で照合し、凍結の台帳と切替の手順（[導入・移行・保全](migration.md#static資産の更新削除)）に従う。案内は更新の許可ではない。版印だけを直さない |
+| `SPEC_DOCK_VERSION_UNVERIFIED` | 警告（閲覧と `installation show`）／3（通常の変更の入口）／6（partial） | 版を判定できない（`reason`）。示した実体と権限、本体を確かめ、`spec-dock installation show --target <root> --json` で照合する。欠損の補充は対象と許可を確かめてから |
 | `IGNORE_RULES_MISSING` | 7（同上） | `spec-dock installation update`（`.gitignore` が配布物のとき）か、無視の3行を手で足す |
 | `CANONICAL_IGNORE_RULES_MISSING` | 警告 | 無視の3行（`/.canonical/`、`/initiatives`、`!/initiatives/`）を足す（`spec-dock installation update` か `spec-dock canonical link`） |
 | `CANONICAL_TOOL_SETTING_MISSING`、`CANONICAL_TOOL_SETTING_UNKNOWN` | 警告 | 上の「ツールの設定」の1行を足す。判定できないときは設定を自分で確かめる |
@@ -643,7 +650,9 @@ adopt を実行すると、排他の中で実験、正本、記録、候補、�
 | `READINESS_NOT_SATISFIED` | 3（`work start`） | `spec-dock dependency check <ID>` で止めているものを確かめ、前提を完了させる |
 | `READINESS_UNKNOWN`、`DEPENDENCY_NOT_IN_SNAPSHOT` | 警告（読むコマンド、`dependency check`） | `spec-dock workspace sync --source github` で取り直す。続くなら示した依存先を GitHub で確かめる |
 | `DEPENDENCY_NOT_SCOPE` | 警告 | Scope でない Issue への依存です。意図どおりならそのまま、違えば `spec-dock dependency remove` |
-| `DEPENDENCY_CYCLE`、`DEPENDENCY_INVALID`、`DEPENDENCY_FOREIGN_REPOSITORY` | 3（`dependency add`）／警告（構造の異常） | 循環や別のリポジトリへの依存を GitHub で外す（`spec-dock dependency remove`） |
+| `DEPENDENCY_CYCLE` | 3（`dependency add`、`scope move` の拒否理由）／7（両同期で循環だけのとき） | `canonical sync` の保存と push は `data.catalogs` と `effects` で、循環は `data.repositories[].findings` で確かめる。保存の失敗や一時停止は終了3または6が優先する |
+| `DEPENDENCY_INVALID` | 3（`dependency add`、`scope move` の拒否理由）／警告（構造の異常） | 自分自身・祖先・子孫への宣言を確かめる |
+| `DEPENDENCY_FOREIGN_REPOSITORY` | 3（`dependency add`）／警告（構造の異常） | 別のリポジトリへの依存を GitHub で確かめる |
 | `PARENT_MISSING`、`PARENT_INVALID`、`PARENT_FOREIGN_REPOSITORY`、`SUB_ISSUE_FOREIGN_REPOSITORY`、`KIND_LABEL_MULTIPLE` | 3（書くコマンド）／警告（構造の異常、`workspace validate`） | 示した Issue のラベルと親子を GitHub で直す（`spec-dock scope move <ID> --parent <親>` など） |
 | `DESCENDANT_STATUS_UNKNOWN` | 3（`scope close` など） | 子の Issue（別のリポジトリの sub-issue や、ID を決められない子）を GitHub で確かめて直す |
 | `SCOPE_KIND_CHANGED` | 3（書くコマンド、`work start`、`branch`）／警告（読むコマンド、`workspace validate`） | GitHub の種類のラベルを元に戻す。種類を変えるのが意図なら、`spec-dock scope create <新しい種類> --assurance <値> --assurance-reason <理由>` で作り直す（新しい Scope は CUE の Scope）。古い `requirement.md`、`design.md`、`plan.md` の中身は、新しい `requirement.cue`、`design.cue`、`plan.cue` に書き写す（`.md` をそのまま移すと `SCOPE_FORMAT_CONFLICT`）。`artifacts/`、`discussions/` などほかのファイルは新しい `<区切り>/<ID>/` に移し、`report.md` は新しいものに統合する。最後に古い Scope を今の ID で `spec-dock scope delete <今の ID>` |

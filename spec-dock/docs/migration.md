@@ -388,6 +388,23 @@ SpecDock 0.5.0 は、`spec-dock/workspace.json` の `schema_version` が 4 の�
 - 実験の操作に各リポジトリの `installation update` は必須ではありません。0.9.16 から変わる配布資産は `.agents/skills/spec-dock/SKILL.md`、`spec-dock/docs/README.md`、`spec-dock/docs/canonical.md`、`spec-dock/docs/cli-redesign-guide.html`、`spec-dock/docs/reference_cli.md`、`spec-dock/docs/todo.md`、`spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の8件です。そろえるには CLI 更新後に通常のチェックアウトで `spec-dock installation update --target <チェックアウト> --backup-dir <新しい外のディレクトリ> --yes` を実行し、差分を PR にまとめます。
 - 0.9.16 に戻すと、実験の操作や履歴の参照が使えなくなります。先に実験を止め、案と判断の記録を保全してください。配布資産を更新した場合は更新の PR を取り消すか退避先から8件すべてを復元し、0.9.16 の wheel を入れ直します。
 
+## 0.9.18 への更新
+
+作業を休止するコマンドが加わり、全85コマンドになりました。本体と作業ツリーの版が違うと、閲覧時に警告が出て、`work start` や `work finish` などの変更操作は止まります（#764・#765・#766）。共有の本体を替える前に、下の「版を切り替える前に」（#767）に沿って作業を区切り、凍結先や台帳を確認できない先は更新対象から外してください。
+
+- 工程表（#757・#758・#759・#774・#776・#779）。Dashboard で全 Initiative の作業順と依存を見渡せます。親の枠線は親自身の状態を色で示し、最後のバーの列で終わります。完了の◇とそのための余分な段をなくし、直下の達成率と閉じ待ちを左の固定列に移しました。
+- 判断の依頼（#786）。`decide` の作成時と判断材料や種類の更新時には、本文、2つ以上の選択肢、推奨する選択肢と理由が必要です。`todo check` は題だけの未完了の親 todo などに `TODO_CONTENT_MISSING` を警告します。警告だけなら終了値は0です。
+- メモ（#793）。`todo update --note` だけでも親やサブタスクの履歴にメモが1件残ります。
+- 休止（#795）。他の PC で作業していないことを確認し、`spec-dock work pause <ID> --yes` で直接選択と GitHub の `spec-dock:in-progress` ラベルを外します。Scope は開いたままで、ブランチも残ります。`active clear` 後でも休止でき、再開時は `work start <ID> --branch <既存名>` を使います。
+- 依存（#761・#796）。親子関係を含む新たな循環を拒否し、既存の循環は同期時や構造の図で知らせます。登録済みの `dependency add --dry-run` と未登録の `dependency remove --missing-ok --dry-run` は成功し、変更なしと表示します。予行の status は `planned`、JSON の `data.result.would_change` は変更なしなら false、変更予定なら true です。実行して変更がなければ `unchanged` です。
+- 常駐処理（#791）。macOS では自動保存と Dashboard の launchd 登録を保護するため、本人の HOME、plist の場所、既定または登録済みの状態ルートを確認します。確認できない環境では `LAUNCHD_CONTEXT_MISMATCH` で登録操作を止めます。pytest では実サービスの管理コマンドを遮断します。一時 HOME だけでは手動実行を隔離できません。
+
+0.9.17 から変わる配布資産は `.agents/skills/spec-dock/SKILL.md`、`.agents/skills/spec-dock-grill-with-docs/SKILL.md`、`spec-dock/docs/README.md`、`spec-dock/docs/canonical.md`、`spec-dock/docs/cli-redesign-guide.html`、`spec-dock/docs/reference_cli.md`、`spec-dock/docs/todo.md`、`spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の9件です。
+
+1. 独立した環境に検証済みの 0.9.18 の wheel を導入し、その CLI で `spec-dock installation show --project "$ROOT" --json` を確認します。許可された対象だけで `spec-dock installation update --target "$ROOT" --dry-run --json` を実行し、変更予定を照合します。
+2. 外部の新しい退避先を指定し、`spec-dock installation update --target "$ROOT" --backup-dir "$BACKUP" --yes` で更新します。差分を PR にまとめ、検査後に本体を切り替えます。各作業ツリーで `spec-dock --version` が 0.9.18、`installation show` の relation が `match`、再予行で変更なしと確かめてから再開します。
+3. 0.9.17 に戻すときは展開を止め、対象ごとに編集を保全し、退避先の `static/` と照合して更新の PR 全体を取り消します。9件すべての復元と検証済みの 0.9.17 の wheel を組み合わせて再検査します。旧 CLI の `installation update` で逆向きに更新しないでください。
+
 ## 新規導入
 
 ```sh
@@ -400,6 +417,65 @@ spec-dock --project /absolute/project workspace validate --json
 対象は正確なGit worktree root一つです。initは新writerのworkspace宣言と静的資産だけを置き、既存の配布先fileがあれば書込み前に停止します。main/linkedを一括導入せず、runtime、直接作業記録、Git内の独自領域を作りません。
 
 ## static資産の更新・削除
+
+### 版を切り替える前に
+
+上の「0.x.y への更新」の各記事は、その版を出した時点の過去の記録です。現在の一律の更新に使わず、この節の順に対象ごとに判断します。版の一致は変更の許可ではなく、版のずれは閲覧を止めません。診断の読み方とコマンドごとの扱いは[CLI参照の「版の確認と変更の可否」](reference_cli.md#版の確認と変更の可否)にあります。
+
+#### 1. 凍結の台帳を確かめる
+
+- 置き場：本人の決定（2026-12-15）で、所管の GM・PM の担当 Scope の直下の `discussions/freeze-ledger.json`（共有カタログ）と決めています。統括は所管から、repository（`host/owner/name`）に対応するカタログと担当 Scope の正確な参照を受け、切替表に書きます。製品のチェックアウトや PC の設定に写しを置きません。
+- Scope の `discussions/rules.md` は日常の作業で新しいファイルを作らないよう案内しますが、この台帳は本人の決定で置き場を決めた運用の記録で、その案内の対象外です。通常の議論や `artifact create` の経路では作りません。作成と追記は所管の GM・PM が本人の決定の時点で行い、共有を確かめます。ほかの担当は読むだけです。
+- 形式は時系列の配列です（例の repository は架空です）。各行は repository、`state`（`frozen` か `released`）、維持する版、決定の日時、本人の決定の記録への参照、担当、解除の条件を持ちます。
+
+```json
+[
+  {"repository": "github.com/example/frozen-app", "state": "frozen", "version": "0.9.17", "decided_at": "2026-12-15T10:00:00+09:00", "decision": "<本人の決定の記録への参照>", "owner": "<所管の GM・PM>", "release_condition": "本人が解除を決めるまで"},
+  {"repository": "github.com/example/paused-tool", "state": "frozen", "version": "0.9.17", "decided_at": "2026-12-15T10:05:00+09:00", "decision": "<本人の決定の記録への参照>", "owner": "<所管の GM・PM>", "release_condition": "移行の検証が終わったら"},
+  {"repository": "github.com/example/paused-tool", "state": "released", "version": "0.9.17", "decided_at": "2026-12-18T09:00:00+09:00", "decision": "<本人の解除の決定の記録への参照>", "owner": "<所管の GM・PM>", "release_condition": "解除済み"}
+]
+```
+
+- 読み方：repository ごとに最後の行が今の状態です。同じ repository のすべての clone と worktree に効きます。最後の行と履歴、共有の状態を突き合わせます。
+- 変更を依頼・割り当てられるのは、最後の行が `released` の先と、所管が決定の状況と台帳の確認を終えた証跡のある未凍結の先だけです。記載が見えないだけでは許可にしません。未凍結を解除の決定として書きません。
+- 凍結、所管や照合の根拠の欠け、競合、矛盾、未同期のどれかなら、依頼も割当もせず、既にある割当も止めます。`installation update`（`--dry-run` を含む）、`installation uninstall`、通常の変更とその計画、直接の編集、PR の反映を発行しません。閲覧、台帳の管理、既存の自動保存、表示の既読は続けます。Dashboard の非表示や版の一致では解除になりません。CLI は台帳を読まないので、担当が運用で守ります。
+- 確かめる時点：統括は切替表を作るときと割り当てる前、実行の担当は各変更の直前です。
+- 解除の順：本人の決定 → 所管の担当が履歴に追記 → 共有済みの最新の状態と根拠を照合 → 対象を調べ直す → 許可された版合わせ → 再検査 → 開発の再開。
+
+#### 2. 切替表を作り、作業を区切る
+
+- 環境担当が、配布元の SHA、候補と復旧用の wheel の出所とハッシュ、同梱の版印・inventory・タグとの対応と入手できるかを照合します。
+- 共有の本体を替える前に、独立した環境の候補 CLI を絶対パス（例 `"$CANDIDATE"`）で使います。`"$CANDIDATE" dashboard list --json` の `data.result.repositories[]` の各 `main_checkout`、担当が `git worktree list --porcelain` などで確かめた利用中の root、登録のない申告先のそれぞれに、`"$CANDIDATE" installation show --project "$ROOT" --json` を1回ずつ実行します。列挙と集計では GitHub に問い合わせません。
+- 非表示、repository 不明、同じ repository の別 clone も行を残します。`registry_error` があれば母数は不明です。読めない行や対応の分からない行は保留にします。
+- 数え方：登録の件数、識別できた repository の数、対象 root の数を別々に数え、同じ root を二重に数えません。旧版、凍結、要対応、未確認を独立に数え、重なり（例 旧版かつ凍結）を書きます。要対応は、許可済みで版や資産の対処が要る行で、変更できるとは限りません。
+
+記入例（架空。`/w/...` は root、`/backups/...` は保全先）
+
+| 時点 | repository・登録名 | clone・root・branch・HEAD | 担当 | worker・保存・選択 | 本体（候補／現行） | 両版・relation・reason | current／known-old／missing／unknown／unsafe | 台帳の参照・確認者・状態 | 保留の理由 | 対処・保全先・復旧用の本体 | PR・検査した SHA | 再開 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 12-20 10:00 | github.com/example/app・app | main・/w/app・main・1a2b3c4 | PM-A | なし・保存済み・なし | 0.9.18／0.9.17 | 0.9.18 と 0.9.17・`checkout_older`・null | 90／8／0／0／0 | ledger#3・GM-B・`released` を確認 | なし | update・/backups/app-1・0.9.17 の wheel | #12・9f8e7d6 | 再検査の後に可 |
+| 12-20 10:05 | github.com/example/frozen-app・frozen-app | main・/w/frozen・main・5d6e7f8 | PM-C | なし・保存済み・なし | 0.9.18／0.9.17 | 0.9.18 と 0.9.17・`checkout_older`・null | 90／8／0／0／0 | ledger#1・GM-B・`frozen` | 凍結（変更を発行しない） | なし | なし | 不可（閲覧だけ） |
+| 12-20 10:10 | github.com/example/lib・lib | 別 clone・/w/lib-2・iss-00042・0a1b2c3 | PM-D | 稼働中・未保存・iss-00042 | 0.9.18／0.9.17 | 0.9.18 と不明・`undetermined`・`missing` | 90／7／1／0／0 | 未確認 | 台帳が未確認、worker が区切れていない | 延期・なし・0.9.17 の wheel | なし | 保留 |
+
+集計の例：登録 3、repository 3、root 3。旧版 2（凍結との重なり 1）、凍結 1、要対応 1、未確認 1。
+
+- 作業の区切り：統括と担当が日時を合わせ、新しい作業を始めず、処理の終了、保存、直接選択を確かめます。`work finish` まで進めない worker には、検証済みの同版の本体を独立した環境に残し、その選び方を確かめます。稼働先の保全や継続が決まらない、一覧の母数が分からないときは延期します。強制終了はしません。本体を替えると次の起動から判定が変わり、旧版のチェックアウトでは `work finish` や `work start` も止まり得ることを先に知らせます。
+
+#### 3. 許可した root を更新し、PR で届ける
+
+- 事前に用意した更新用のチェックアウトを1つ選びます。版が先行する間は、対応する独立の CLI を使います。旧版で `work start` が止まっても選択を偽らず、installation の経路を使います。
+- 台帳と `installation show` を確かめた後、既知の旧版、同版の既知の差分、許可された欠損の補充だけを `"$CANDIDATE" installation update --target "$ROOT" --dry-run --json` で計画します。未導入は `installation init` の前提を確かめます。本体の方が古い（`package_older`）か本体の版が不明（`package_invalid`）なら update は止まるので、本体を選び直します。改変（`unknown`）や危険な実体（`unsafe`）は退避して手で照合します。版印だけを直すことはしません。
+- 適用は、許可・対象・差分を確かめ直し、`--dry-run` を `--backup-dir "$BACKUP" --yes` に替えます。`BACKUP` は全 worktree、Git の管理領域、パッケージの外で、既存の物理の親の下の未使用の絶対パスです。保全と復元の確認、変更と退役、最後の版印の公開を、計画と実績で照らします。更新の差分全体を PR に載せ、保全物や選択は入れません。
+- PR の検査：提供側の `.github/scripts/specdock-ci-check.sh` は指定した SHA のソースから wheel を作り、利用側の見本 `docs/ci/spec-dock-check.yml` は版印の `v` タグで入れます。検査の対象は `canonical check` の HEAD か `--commit` のコミットで、未コミットの差は見ません。既知の旧版の版印だけなら `SPEC_DOCK_VERSION_MISMATCH` の警告で終了0、`STATIC_ASSET_INVALID` などは `CANONICAL_CHECK_FAILED`（終了7）です。タグがなければ、検査の前に導入で失敗します（未検査）。見本は共有の最新版との差を検査せず、既存の workflow は自動では更新されません。指定したタグがない、または内容が違うときは切替可にしません。対応する公開物のない開発版を、同じ名前の公開タグで代用しません。
+- 切替：PR の検査の合格を確かめ、予定の時刻に環境担当が検証済みの本体を選びます。PATH と shim の `spec-dock --version`、Dashboard の稼働版、登録の同期の状態を別々に確かめます。登録先の版の差ではサービスを再起動しません（本体の交換や消失ではサービスが終了75で再起動し、前面の実行は通知して続きます）。
+- 再開：各担当が検査済みの更新を利用中の branch に反映し、各 root で `installation show`、更新の再計画、閲覧、通常の変更の計画（例 `branch create --dry-run`）を照らします。`relation` が `match`、`init_only` 以外がすべて `current`、退役の残りなし、再計画で変更なし、ほかの拒否なし、台帳を確認済み、の先から再開します。凍結先は、内容が変わっていないことと閲覧だけを確かめます。
+
+#### 4. 途中で止まったとき、切り戻すとき
+
+- 展開を止め、操作済みの先を一覧にします。終了値、`effects` の成功・不明・未実施、HEAD と branch、選択、登録、保全物、残った資産を照らします。操作の再送や自動の復元はしません。許可を確かめ直し、`installation show` と計画で残差を調べてから、新しい明示の操作を決めます。版印だけで完了とはしません。
+- 切り戻すときは、対象ごとに保全した差分と編集を確かめ、更新の PR 全体を取り消します（`git revert`）。対応する検証済みの本体と組にし、取り消しの PR の検査と、各 root の再検査（3. の再開の条件）をくり返します。旧 CLI の `installation update` で逆向きに更新しません。復旧に関わる未確認の行があれば展開の停止を続け、ほかの対象は対応する本体を分けます。共有の本体を一律に戻しません。
+
+### 操作のコマンド
 
 ```sh
 spec-dock installation update --target /absolute/project --dry-run --json

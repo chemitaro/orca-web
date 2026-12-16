@@ -1,6 +1,6 @@
 # CLI参照（Current）
 
-通常packageの外部 `spec-dock` が公開84 leafの入口です。正確な文法は `spec-dock help COMMAND` または `spec-dock COMMAND --help` で確認します。通常Scope TARGETとGitHub取込用REFは別の文法です。曖昧な対象は副作用前に拒否します。
+通常packageの外部 `spec-dock` が公開85 leafの入口です。正確な文法は `spec-dock help COMMAND` または `spec-dock COMMAND --help` で確認します。通常Scope TARGETとGitHub取込用REFは別の文法です。曖昧な対象は副作用前に拒否します。
 
 | 用途 | 入力 | 境界 |
 |---|---|---|
@@ -42,8 +42,8 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C20 | `branch switch` | `TARGET [--name NAME]` | 同cloneのStart lock内でbranchへcheckoutし、selection取得/解除は行いません。lockを--lock-timeout内に取れなければSTART_LOCK_BUSYで止まります。 | Gitのみ |
 | C21 | `dependency list` | `TARGET [--view {declared,effective}]` | 宣言/継承依存を表示します。 | 読取りのみ |
 | C22 | `dependency check` | `TARGET [--source github]` | readinessと根拠を観測します。既定は構造のスナップショット、`--source github`は取り直してから判定します。 | 読取りのみ |
-| C23 | `dependency add` | `--from TARGET --to TARGET` | fromがtoを前提とするblocked-byをGitHubに足します。重複はunchangedです。 | GitHubの依存 |
-| C24 | `dependency remove` | `--from TARGET --to TARGET [--missing-ok]` | 指定のblocked-byをGitHubから外します。 | GitHubの依存 |
+| C23 | `dependency add` | `--from TARGET --to TARGET` | fromがtoを前提とするblocked-byをGitHubに足します。登録済みなら実行は unchanged です。予行（`--dry-run`）は planned で、新規なら `data.result.would_change=true`、登録済みなら `false`（登録済み・変更なし、`effects=[]`）です。循環に関わる新規の宣言は終了3で止めます。 | GitHubの依存 |
+| C24 | `dependency remove` | `--from TARGET --to TARGET [--missing-ok]` | 指定のblocked-byをGitHubから外します。予行（`--dry-run`）は登録済みなら planned で `data.result.would_change=true`、未登録なら `--missing-ok` 指定時のみ planned で `false`（未登録・変更なし、`effects=[]`）です。 | GitHubの依存 |
 | C25 | `artifact create` | `--scope ARTIFACT_SCOPE --type {blank,research,interview,disc,decision-candidate,adr} --title TITLE [--slug SLUG]` | templateから一件のMarkdownをno-replace公開します。 | Artifact |
 | C26 | `artifact import file` | `PATH --scope ARTIFACT_SCOPE` | 一件のregular fileをopaque evidenceとして保存します。 | Artifact |
 | C27 | `artifact list` | `--scope ARTIFACT_SCOPE` | 識別情報だけを一覧表示します。 | 読取りのみ |
@@ -53,24 +53,24 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C31 | `worktree show` | `ABS` | 一つのnative worktreeを表示します。 | 読取りのみ |
 | C32 | `worktree remove` | `ABS [--unlock] [--discard-ignored]` | 明示作業場を除去し、branchを残します。 | native Git、対象directory |
 | C33 | `worktree bootstrap` | `ABS` | project-owned make initを一回実行します。 | 任意project処理 |
-| C34 | `workspace sync` | `[--source github] [--allow-invalid]` | 複数WTの予約・論理active・祖先とlifecycleを都度観測します。 | 読取りのみ |
+| C34 | `workspace sync` | `[--source github] [--allow-invalid]` | 複数WTの予約・論理active・祖先とlifecycleを都度観測します。循環があれば終了7です。 | 読取りのみ（構造のスナップショットは更新することがあります） |
 | C35 | `workspace validate` | `[--require-nodes]` | 構造のスナップショットとカタログのディレクトリ・文書を照らして検証します。CIでは`canonical check`を使います。 | 読取りのみ |
 | C36 | `workspace doctor` | `[--raw] [--legacy] [--github-repo OWNER/REPO --github-pr NUMBER --github-head-sha SHA] [--github-extended]` | 明示した現在/旧状態・capabilityをread-only診断します。 | 読取り、明示時GitHub照会 |
-| C37 | `installation show` | `[--target ABS]` | package版と一つのWTのstatic資産分類を表示します。 | 読取りのみ |
-| C38 | `installation init` | `ABS` | 未導入WTへ静的資産と新writer宣言を置きます。 | static資産、workspace |
-| C39 | `installation update` | `[--target ABS] [--backup-dir ABS]` | 既知static資産だけを保全して更新・個別退役します。 | 外部backup、static資産 |
-| C40 | `installation uninstall` | `[--target ABS] [--backup-dir ABS]` | 既知static資産だけを保全・削除し、workspace/ignore/ユーザー成果を残します。 | 外部backup、static資産 |
+| C37 | `installation show` | `[--target ABS]` | package版と一つのWTのstatic資産分類、版印の値と比較（`version_file`、`relation`、`reason`）を表示します。版がずれれば警告します（[版の確認と変更の可否](#版の確認と変更の可否)）。 | 読取りのみ |
+| C38 | `installation init` | `ABS` | 未導入WTへ静的資産と新writer宣言を置きます。版は比べません。 | static資産、workspace |
+| C39 | `installation update` | `[--target ABS] [--backup-dir ABS]` | 既知static資産だけを保全して更新・個別退役します。本体の方が古いか本体の版が不明なら、dry-runでも止まります。版印は最後に公開します。 | 外部backup、static資産 |
+| C40 | `installation uninstall` | `[--target ABS] [--backup-dir ABS]` | 既知static資産だけを保全・削除し、workspace/ignore/ユーザー成果を残します。版がずれていれば通常の変更と同じに止まります。 | 外部backup、static資産 |
 | C41 | `help` | `[COMMAND PATH]` | 現在helpを表示します。repository不要です。 | 出力のみ |
 | C42 | `completion` | `{bash,zsh,fish}` | 補完をstdoutへ返し、shell設定を変更しません。 | 出力のみ |
-| C43 | `canonical check` | `[--commit REV]` | 指定commit（既定HEAD）のtreeに仕様のpath・`.meta.json`がなく、版4の宣言・static資産・ignore規則が揃うかをCI向けに検査します。問題はpathと次の1手付きでexit7です。workflow見本は `docs/ci/spec-dock-check.yml` です。 | 読取りのみ |
+| C43 | `canonical check` | `[--commit REV]` | 指定commit（既定HEAD）のtreeに仕様のpath・`.meta.json`がなく、版4の宣言・static資産・ignore規則が揃うかをCI向けに検査します。問題はpathと次の1手付きでexit7です。既知旧版の版印だけなら警告でexit0です。workflow見本は `docs/ci/spec-dock-check.yml` です。 | 読取りのみ |
 | C44 | `canonical link` | `[--no-schedule]` | このcloneのカタログ（mainの`spec-dock/.canonical`）を探すか作ってlockし、除外の3行を足し、mainとこのチェックアウトの`spec-dock/initiatives`をカタログへのリンクにし、定期の同期に登録します（登録簿、定期の実行、基準）。`--no-schedule` は登録せず基準だけを記録します。何度実行しても同じ結果です。 | カタログのworktree、`info/exclude`、リンク、状態の置き場、定期の実行 |
 | C45 | `canonical status` | 共通optionのみ | カタログ、リンク、除外、読み書きの可否、ツールの設定の1行（Codex、Claude Code、Antigravity）、定期の同期、未保存と保留、形式、git、構造のスナップショットを示し、問題ごとに次の1手を示します。GitHubに問い合わせません。 | 読取りのみ |
-| C46 | `canonical sync` | `[--registered] [--state-root PATH] [--loop [--detach]]` | カタログの保存、取り込み、pushを1回行います（強制pushしません）。`--registered` は登録簿のすべてのカタログを処理し、`--loop` はsystemdのない環境の常駐のプロセスとして60秒ごとに動きます。日常は定期の実行が動かします。 | カタログのcommit、push、状態の置き場 |
+| C46 | `canonical sync` | `[--registered] [--state-root PATH] [--loop [--detach]]` | カタログの保存、取り込み、pushを1回行います（強制pushしません）。`--registered` は登録簿のすべてのカタログを処理し、`--loop` はsystemdのない環境の常駐のプロセスとして60秒ごとに動きます。日常は定期の実行が動かします。循環だけなら単発の実行は保存処理の後に終了7を返します。 | カタログのcommit、push、状態の置き場 |
 | C47 | `canonical accept` | `[PATH...] [--deletions]` | 保留した変更（秘密情報らしいもの、大きすぎるファイル、大量の削除）を、次の同期で保存してよいと記録します。中身が変われば効きません。 | `.runtime/accepted.json` |
 | C48 | `canonical restore` | `[PATH...]` | 保留中のパス（パスなしは保留中の削除）を、カタログのHEADの内容に戻します。commitしません。 | カタログの作業ツリー |
 | C49 | `canonical resume` | `--adopt-remote` \| `--push-local` | 一時停止したカタログの同期を、利用者が決めた扱いで再開します。 | 状態の置き場、`--push-local` はpush |
 | C50 | `canonical remove` | `[--yes]` | 未保存と未pushがないことを確かめてから、このcloneのリンク、カタログ、除外、定期の同期の登録を外します。ブランチは消しません。 | リンク、カタログ、`info/exclude`、状態の置き場、定期の実行 |
-| C51 | `scope move` | `TARGET --parent TARGET` | ScopeのGitHubの親だけを付け替えます（sub-issueの`replace_parent`）。カタログの平らなディレクトリは動きません。このチェックアウトが対象かその子孫を選んでいれば`spec-dock/active`のリンクを整えます。schema3では`CANONICAL_NOT_MIGRATED`で止まります。 | GitHubの親子、active link |
+| C51 | `scope move` | `TARGET --parent TARGET` | ScopeのGitHubの親だけを付け替えます（sub-issueの`replace_parent`）。新しい循環や禁止される依存を生む付け替えは終了3で止めます。カタログの平らなディレクトリは動きません。このチェックアウトが対象かその子孫を選んでいれば`spec-dock/active`のリンクを整えます。schema3では`CANONICAL_NOT_MIGRATED`で止まります。 | GitHubの親子、active link |
 | C52 | `scope check` | `TARGET` | 1つのScopeの仕様をインターネットなしで検査します。CUEのScope（`requirement.cue`）は、型・リポジトリの型（`spec-dock/cue/*.cue`）と一緒に`cue`（v0.17.1以上）で評価し、形の誤り（`CUE_INVALID`）、つながりの指摘（`SPEC_FINDINGS`）、保証レベルの置き場、説明資料の形を、ファイルと直し方つきで示します。誤りがあれば終了コード7（`SCOPE_CHECK_FAILED`）。MarkdownのScopeは`checked=false`で成功します。`work finish`も閉じる前に同じ検査をします。schema3では`CANONICAL_NOT_MIGRATED`で止まります。 | 読取りのみ |
 | C53 | `scope render` | `TARGET [--design-system MODE]` | 1つのCUEのScopeの要件・設計・計画を、インターネットなしでHTMLに描き、標準出力に出します（`--json`では`data.result.html`）。`scope check`と同じ評価を使い、検査の結果（つながりの指摘、形の誤り）をページの初めに、続けて要件、失敗・境界条件、設計、計画（手順の状態と数、実行の割り当て）を、番号のリンクで結んで示します。デザインシステムはそのチェックアウトの`spec-dock/design-system/`を`file:`のURLで、図の部品はCDNから読みます。`--design-system inline`（既定は`file`）では、`ds.css`、`ds.js`、`marked`をHTMLに埋め込み、別のPCでも崩れないページにします（デザインシステムがなければ`DESIGN_SYSTEM_MISSING`、終了コード3）。評価が通らなければ検査の結果だけのページで成功し`SCOPE_RENDER_INCOMPLETE`を警告します。MarkdownのScopeは終了コード7（`SCOPE_NOT_CUE`）。ダッシュボードなどは、Pythonの入口`spec_dock.runtime.application.scope_render.render_scope_html(ScopeRenderSource, *, design_system_base, vendor_base)`で、読み込み先のURLを渡して描けます（`timeout`秒、既定30。`embed_design_system`にデザインシステムのディレクトリを渡すと埋め込みます。返り値はHTMLの`str`。MarkdownのScopeは`CanonicalCommandError`の`SCOPE_NOT_CUE`、`cue`と型の版の問題は`scope check`と同じコードで止まります）。schema3では`CANONICAL_NOT_MIGRATED`で止まります。 | 読取りのみ |
 | C54 | `dashboard summary` | `[REPOSITORY]` | 1つのリポジトリのダッシュボードの要約（契約 `specdock.dashboard-summary/v1`）を返します。チェックアウトの中ではREPOSITORYを省けます（`origin`から決めます）。外では`owner/name`か`github.com/owner/name`で指します。利用者ごとの状態の置き場の構造のスナップショット（版1と版2）を自分で読み、GitHubにもダッシュボードのサーバーにも要求を送りません（在りかの記録の`pid`が生きているかだけを見ます）。サーバーが動いていなくても、隠したリポジトリでも動きます。`todos`には、そのリポジトリの人のタスクの数を、カタログの`todos/`から数えて出します（チェックアウトの中でリンクが正しければそのカタログ、ほかは登録簿のカタログ。読めなければ`todos.status`が`unavailable`で、要約は成功します）。`--json`では`data.result`が要約です。スナップショットがなければ`DASHBOARD_SNAPSHOT_MISSING`、壊れていれば`DASHBOARD_SNAPSHOT_UNREADABLE`、知らない版なら`DASHBOARD_SNAPSHOT_UNSUPPORTED`（どれも終了コード3）、REPOSITORYの形が違えば`DASHBOARD_REPOSITORY_INVALID`（終了コード2）。 | 読取りのみ |
@@ -81,15 +81,15 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C59 | `dashboard service install` | `[--port N] [--tailscale]` | ログインのときにダッシュボードのサーバーを起動し、落ちても起動し直す常駐を入れます（macOSはlaunchdの`~/Library/LaunchAgents/io.github.chemitaro.spec-dock.dashboard.plist`、Linuxはsystemdのユーザーの単位`spec-dock-dashboard.service`）。定期の同期の常駐とは別のもので、同期の常駐には触りません。`canonical link`や`installation update`はこの常駐を入れません。実行ファイルは同期の常駐が記録したもの（なければ今の`spec-dock`）。同じ設定ならなにもせず（`unchanged`）、`--port`か`--tailscale`を変えて実行し直すと書き直して起動し直します（`updated`）。番号は1〜65535（既定47800。外れれば`DASHBOARD_PORT_INVALID`、終了コード2）。launchdもsystemdのユーザーの管理もなければ何も書かずに`DASHBOARD_SERVICE_UNSUPPORTED`（終了コード3、`dashboard serve`を案内）、`launchctl`か`systemctl`が失敗すれば`DASHBOARD_SERVICE_FAILED`（終了コード3）。`--dry-run`はありません。 | 常駐の設定のファイルと登録、状態の置き場の`dashboard/` |
 | C60 | `dashboard service status` | | 常駐が入っているか（`installed`）、管理の側に読み込まれているか（`loaded`）、サーバーが動いているか（`running`、在りかの記録の`pid`）、URL、設定の番号とTailscaleと状態の置き場、動いているサーバーの版と入っているパッケージの版（違えば`restart_pending`）を示します。常駐を入れられないPCでは`supported: false`です。 | 読取りのみ |
 | C61 | `dashboard service uninstall` | | 常駐を止め（`launchctl bootout`か`systemctl --user disable --now`）、設定のファイルと`dashboard/service.log`を消します。入っていなければ`removed: false`で成功します。同期の常駐、隠す印、「見た」の記録には触りません。`--dry-run`はありません。 | 常駐の設定のファイルと登録、`dashboard/service.log` |
-| C62 | `todo add` | `--title TITLE [--kind KIND] [--by agent\|human] [--role ROLE] [--body TEXT\|--body-file FILE] [--option KEY=TEXT]... [--recommend KEY --reason TEXT] [--reply-to TEXT] [--effort 10m] [--due WHEN] [--scope ID]... [--blocks ID]... [--link URL]... [--tag TAG]... [--parent ID] [--item TITLE]...` | 人のタスクを、そのリポジトリのカタログの`todos/<YYYY-MM>/t-xxxx.json`に1件1つのファイルで登録します。人（既定）は題名だけで登録でき、エージェント（`--by agent`）は役割、種類、本文、答える場所、所要時間（`decide`は選択肢2つ以上と推奨）が要ります（欠ければ`TODO_INVALID`、終了コード2、`details.missing`）。`--due`がなければ既定の期限（初めは4時間後）。`--parent`はサブタスク（1段だけ）、`--kind checklist --item`は会話の束です。目安の件数を超えると`TODO_LIMIT_EXCEEDED`を警告して登録します。GitHubには要求を送りません。 | カタログの`todos/` |
+| C62 | `todo add` | `--title TITLE [--kind KIND] [--by agent\|human] [--role ROLE] [--body TEXT\|--body-file FILE] [--option KEY=TEXT]... [--recommend KEY --reason TEXT] [--reply-to TEXT] [--effort 10m] [--due WHEN] [--scope ID]... [--blocks ID]... [--link URL]... [--tag TAG]... [--parent ID] [--item TITLE]...` | 人のタスクを、そのリポジトリのカタログの`todos/<YYYY-MM>/t-xxxx.json`に1件1つのファイルで登録します。人（既定）は種類を省けば題名だけで登録でき、エージェント（`--by agent`）は役割、種類、本文、答える場所、所要時間が要ります。人もエージェントも`decide`には空白でない本文、異なるキーの選択肢2つ以上、その中の推奨キーと空白でない理由が必要です（欠ければ`TODO_INVALID`、終了コード2、`details.missing`）。`--due`がなければ既定の期限（初めは4時間後）。`--parent`はサブタスク（1段だけ）、`--kind checklist --item`は会話の束です。目安の件数を超えると`TODO_LIMIT_EXCEEDED`を警告して登録します。GitHubには要求を送りません。 | カタログの`todos/` |
 | C63 | `todo list` | `[--status open\|snoozed\|done\|cancelled\|all] [--scope ID] [--kind KIND] [--tag TAG] [--blocking] [--overdue] [--all-repositories] [--repository REPOSITORY]...` | このリポジトリの人のタスクを、期限切れ、期限の近いもの、止めているもの、あとで、延期中、閉じたもの、の順に返します（契約`specdock.todo-list/v1`）。既定は延期中を隠した開いたものです。`--all-repositories`は、このPCの登録簿にある全リポジトリのカタログを読んで1つに並べ（`mode: all_repositories`）、チェックアウトがなくても動きます。`--repository`（くり返せる）はそのリポジトリだけに絞り、`--all-repositories`を含みます。 | 読取りのみ |
 | C64 | `todo show` | `ID\|REF` | 1件（サブタスクのIDならその親）を、サブタスク、残りの数、親を閉じてよいか（`parent_closable`）とともに示します。`REF`（`<owner>/<name>/t-xxxx`か`github.com/<owner>/<name>/t-xxxx`）なら、チェックアウトがなくても、登録簿のそのリポジトリのカタログから読みます。 | 読取りのみ |
-| C65 | `todo update` | `ID [--title] [--body\|--body-file] [--kind] [--due] [--reply-to] [--effort] [--option]... [--recommend --reason] [--add-scope\|--remove-scope ID]... [--add-blocks\|--remove-blocks ID]... [--add-tag\|--remove-tag]... [--add-link\|--remove-link]... [--note] [--by] [--role]` | 欄を直し、経緯（`history`）に変えた欄の名前を残します。サブタスクのIDは`--title`と`--note`だけです。 | カタログの`todos/` |
+| C65 | `todo update` | `ID [--title] [--body\|--body-file] [--kind] [--due] [--reply-to] [--effort] [--option]... [--recommend --reason] [--add-scope\|--remove-scope ID]... [--add-blocks\|--remove-blocks ID]... [--add-tag\|--remove-tag]... [--add-link\|--remove-link]... [--note] [--by] [--role]` | 欄を直し、経緯（`history`）に変えた欄の名前を残します。親もサブタスクも `--note` だけで履歴に1件追記します。`--note` が未指定で欄に変更がなければ `unchanged` です。`--dry-run` は更新予定を表示し、保存しません。親の種類・本文・選択肢・推奨を同値でも指定し、更新後が`decide`なら、全状態でC62の判断材料を検査します。未指定欄は保持し、選択肢は指定すると全置換します。推奨キーと理由は必ず同時に指定します。題名や期限だけの変更は対象外です。サブタスクのIDは`--title`と`--note`だけです。 | カタログの`todos/` |
 | C66 | `todo done` | `ID [--choice KEY] [--note TEXT] [--record PATH\|URL] [--include-subtasks] [--by] [--role]` | 完了にし、答え（`resolution`）と経緯を書きます。開いたサブタスクがあれば`TODO_SUBTASKS_OPEN`で止まります。ファイルは動かしません。 | カタログの`todos/` |
 | C67 | `todo snooze` | `ID --until WHEN [--due WHEN] [--note] [--by] [--role]` | 指定の時刻まで既定の一覧から隠します（サブタスクは延期しません）。 | カタログの`todos/` |
 | C68 | `todo cancel` | `ID --reason TEXT [--include-subtasks] [--by] [--role]` | 理由つきで取り消します。 | カタログの`todos/` |
 | C69 | `todo reopen` | `ID [--due WHEN] [--note] [--by] [--role]` | 閉じたタスクかサブタスクを開き直します。前の答えは経緯に残ります。 | カタログの`todos/` |
-| C70 | `todo check` | 共通optionのみ | `todos/`の全部のファイルを、Pythonの検査と、`cue`（v0.17.1以上）があれば`cue vet`で確かめます。誤りはファイル、欄、出どころつきで、終了コード7（`TODO_CHECK_FAILED`）です。`cue`がなければ`TODO_CUE_SKIPPED`を警告してPythonの検査で決めます。 | 読取りのみ |
+| C70 | `todo check` | 共通optionのみ | `todos/`の全部のファイルを、Pythonの検査と、`cue`（v0.17.1以上）があれば`cue vet`で確かめます。有効な親（`open`、`snoozed`）に本文がないか、`decide`で選択肢が2つ未満か推奨がないと、親ごとに`TODO_CONTENT_MISSING`を1件返します。警告だけなら終了0です。誤りはファイル、欄、出どころつきで、終了コード7（`TODO_CHECK_FAILED`）です。`cue`がなければ`TODO_CUE_SKIPPED`を警告してPythonの検査で決めます。 | 読取りのみ |
 | C71 | `todo settings` | 共通optionのみ | 件数の目安と既定の期限の、効いている値と出どころ（初めの値、利用者の設定、リポジトリの設定）を示します。チェックアウトの外でも動きます。 | 読取りのみ |
 | C72 | `pr link` | `--branch NAME [--no-close]` | 通常は一意な Issue の Closes 行、途中や対象外なら Refs 行または空行と spec-dock:no-close を提案します。 | 読取りのみ |
 | C73 | `pr gate` | `--repo OWNER/REPO --pr N` | 開いた PR の関連付け、競合、依存、通常完了の仕様を再取得します。合格は終了値 0、規則違反は 3、観測不能は 5 です。マージ前に最終文面も照合します。 | 読取りのみ |
@@ -104,6 +104,9 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C82 | `experiment request` | `ID --stdin [--yes]` | 同じcloneの普通のチェックアウトから、統括が通常の依頼に添える実験の条件（頭の項目、七欄、統括の確認）の一版を、標準入力のJSONで固定します。実験の作成の前でも固定でき、予約も作成もしません。版は1から1つずつ増やし、同じ版を上書きしません。七欄がそろっても許可にはならず、結果は常に`execution_authorized: false`で、今は提案で止めます。 | このcloneの非公開の履歴に1行 |
 | C83 | `experiment record` | `ID --stdin [--yes]` | 最新の依頼の版に対する判断を1件、標準入力のJSONで追記します。測定の判断（`measurement`）は登録済みで`ready`の実験と一致する依頼だけ、停止の判断（`stop`）は履歴にある依頼に未照合のまま結び付けます。判断は許可にならず、実験を始めません。 | このcloneの非公開の履歴に1行 |
 | C84 | `experiment history` | `ID [--ref H]` | その実験IDの履歴を保存の順に、または行のsha256がHの1件（判断ならその依頼を先に）を返します。実験を消した後も読めます。過去に入力された値で、今の実験との一致や許可を示しません。 | 読取りのみ |
+| C85 | `work pause` | `ID (--yes または --dry-run)` | open の Initiative・Epic・Issue の作業中ラベルだけを外し、一致する選択を解除します。担当者・ブランチ・仕様を保ち、保存や同期を要求しません。dry-run は予定だけを示します。 | GitHub の spec-dock:in-progress、選択、active link |
+
+`active clear` はこの作業ツリーの選択だけを解除し、GitHub に作業中の印を残します。途中で休むときは、開始・終了処理が終わり、他の PC で作業していないことを確かめてから `spec-dock work pause iss-3 --yes` を実行します。選択が空でも使えます。別の Scope を選択中か、同じ clone の他の worktree で対象を選択中なら停止します。再開には `spec-dock work start iss-3 --branch iss-00003` のように既存のブランチを指定します。完了するときは `work finish` で仕様の保存を確認して閉じます。休止に失敗したら自動で再送せず、GitHub、`spec-dock scope show iss-3 --json`、各 worktree の `spec-dock active show --json` を照合します。
 
 実験（C75〜C79）のエラー：知らないIDは`EXPERIMENT_NOT_FOUND`（4）、不正・重複・不整合・保全が要る・競合は`EXPERIMENT_BLOCKED`（3）、I/OとGitの障害は`EXPERIMENT_IO_FAILED`（5）。一部を変えてから止まれば同じコードで`partial`（6）。実験の中では5つとも`CANONICAL_EXPERIMENT_CHECKOUT`（3）です。
 
@@ -112,6 +115,35 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 実験（C82〜C84）のエラー：引数の誤りは2。登録のない測定の判断、履歴のない判断、履歴のない`history`、ない`--ref`は`EXPERIMENT_NOT_FOUND`（4）。入力の不備、版・登録の不一致、登録を要する操作での未完了・`removed`、危険な置き方、破損、秘匿で値が変わる、排他の競合は`EXPERIMENT_BLOCKED`（3）、I/OとGitの障害は`EXPERIMENT_IO_FAILED`（5）で、どれも何も変えません。公開の後で止まれば同じコードで`partial`（6）です。自動で再送せず、`experiment history`で直前の版と行を突き合わせます。実験の中では3つとも`CANONICAL_EXPERIMENT_CHECKOUT`（3）です。手順は[canonical モードの使い方](canonical.md)の「提案と判断の記録」にあります。
 
 ARTIFACT_SCOPEの@rootはArtifact所有者だけで、Scope作成/Startの対象ではありません。通常操作はworkspaceの版4の新writer宣言を検証します。help/version/completion、raw doctor、installation、canonical check、canonical unregisterは各leafの限定的なcontextを使います。
+
+## macOS の常駐ジョブの保護
+
+`canonical link`（予行を含む）、最後のジョブを消す `canonical remove`、`dashboard service install` と `uninstall` は、本人の HOME と正規の `~/Library/LaunchAgents`、既定の状態の置き場か同じジョブに記録済みの置き場を確認します。plist 自体のリンクや新しい独自の置き場は使えません。`LAUNCHD_CONTEXT_MISMATCH`（終了3）なら本人の HOME と従来の設定に戻して再実行します。`work start` などの後続リンクでは警告になり、本体の成功と選択は残ります。
+
+一時 HOME では launchd を隔離できません。再現には隔離したクローンと `canonical link --no-schedule` を使います。pytest では実サービス管理コマンドを照会も含めて遮断します。子プロセスにも試験環境を継承し、手動再現では管理コマンドを記録用の偽物に差し替えてください。
+
+## 依存の循環を調べて解消する
+
+構造の図の上部に「依存が循環しています」と出たら、そのリポジトリで次の順に確かめます。図で隠れている行、完了・取りやめの Scope も対象です。
+
+1. `spec-dock workspace sync --source github --json` で構造を取り直します。循環があると終了7でも結果が返ります。`data.findings` から `DEPENDENCY_CYCLE` を探し、`details.members`（一周する番号のまとまり）と `details.edges`（その中の関係）を読みます。
+2. 各辺は `from` が `to` を待つ向きです。`kind=child` は親が子の完了を待つ関係で、`declared_by` は `null` です。`kind=dependency` では `declared_by` が実際に前提を宣言した番号です。継承した場合は `members` の外の祖先のこともあります。
+3. たとえば宣言元が Issue #7、前提が Issue #8 なら、`spec-dock dependency list iss-7 --view declared` で確認し、不要な場合だけ `spec-dock dependency remove --from iss-7 --to iss-8` で外します。別の循環が残っていても外せます。
+4. `spec-dock workspace sync --source github` で再取得し、`spec-dock workspace validate` で全体を確認します。解消を観測すると診断と図の通知が消えます。取得に失敗したときは接続を直して取り直してください。観測できないときに指摘がなくても、解消したとは限りません。
+
+### 同期の結果の読み方
+
+どちらの同期も保存済みの構造を使うときがあります。`details.fetched_at` と `details.stale` で観測時点と古さを確認します。循環だけなら単発の結果は `partial`、終了7、`error.code=DEPENDENCY_CYCLE` です。
+
+- `workspace sync` は既定で表示用の構造を使い、`--offline` では保存済みの構造だけを使います。循環があっても他の Scope や worktree、集計は残り、`data.complete` は `false` です。`--dry-run` や `--allow-invalid` でも終了7です。worktree の指摘もあれば `SYNC_INCOMPLETE` が優先します。
+- `canonical sync`（`--registered` を含む）は保存、取り込み、push を続けます。`data.repositories[].findings` でリポジトリごとの循環を、`data.catalogs` と `effects` で保存と push の成否を確認します。カタログの一時停止や失敗があればその復旧案内と終了値（効果なしは3、ありは6）が優先します。循環だけでカタログは一時停止しません。`--loop` はその回のエラーを記録して次の回を実行します。
+
+### 追加と移動を止める条件
+
+`dependency add` と `scope move` は `--dry-run` でも GitHub の構造全体を取り直します。観測の記録は更新されることがあります。自分自身・祖先・子孫への禁止された依存が新たに生じる場合（`DEPENDENCY_INVALID`）や、新しい循環経路ができる場合（`DEPENDENCY_CYCLE`）は GitHub を変更する前に `failed`、終了3、`PRECONDITION_FAILED` で止まります。理由は `error.message` に出ます。
+
+- 追加では、宣言元・前提・継承する子孫のどれかが既存の循環の中にある場合も、待つ向きをたどって循環に届くか循環から届く場合も止めます。すでに継承している前提の直接宣言も対象です。同じ直接宣言の再指定は変更なしです。
+- 移動では、移動する部分木全体の継承と、新旧の親が子の完了を待つ関係を付け替えた後の状態で調べます。同じ親の再指定や循環を解くだけの移動は、この検査で止めません。
 
 ## Start・Finishと排他
 
@@ -226,7 +258,36 @@ Scope の横の欄の「Open（VS Code で開く）」を押すと、使える�
 - **一覧（`specdock.todo-list/v1`）**：`schema`、`generated_at`、`mode`、`filters`、`repositories [{repository, catalog, main_checkout, hidden, status, problem, counts {open, blocking, overdue, snoozed, agent_parents {count, limit, source}}, invalid_files, conflict_copies}]`、`items [{ref, repository, path, derived, todo}]`。`filters`は受け取った絞り込みで、`repositories`は`--repository`の鍵の配列です。`mode`は、チェックアウトの中の`repository`（そのカタログの1行）か、集約の`all_repositories`（登録簿の全行。リポジトリ、`main_checkout`、カタログの順）です。`status`は`ok`（形の正しくない記録と衝突の写しは`invalid_files`と`conflict_copies`に並べ、ほかの記録は`items`に返します）、`unreadable`（カタログか`todos/`が読めない。`problem {code, message, next_step}`で、次の1手は`main_checkout`での`canonical link`）、`duplicate`（同じリポジトリの2つ目のクローン。`main_checkout`の道の順で最初の行だけを読みます）。`unreadable`と`duplicate`の行の`counts`は`null`です。`hidden`はダッシュボードに出さないか（出すリポジトリの決まりの最終の値）で、隠したリポジトリも集約に入ります。`repository`の分からない行は`repository`と`ref`が`null`です。集まるのはこのPCの登録簿に載ったカタログだけで、`canonical link --no-schedule`でリンクしたカタログは、そのチェックアウトの中の`todo list`で読みます。
 - **設定の3段**：初めの値（`parent_limit` 20、`subtask_limit` 30、`default_due` `4h`）< 利用者の設定`$XDG_CONFIG_HOME/spec-dock/config.json`（なければ`~/.config/spec-dock/config.json`。`{"schema": "specdock.config/v1", "todo": {...}, "dashboard": {...}, "orca_web": {...}, "vscode": {...}}`）< リポジトリの設定`todos/settings.json`（`{"schema": "specdock.todo-settings/v1", ...}`）。鍵ごとに後の段が勝ちます。壊れた段は丸ごと飛ばし、`TODO_SETTINGS_INVALID`を警告します。同じファイルの`dashboard`の節は、ダッシュボードの契約の「出すリポジトリの決まり」に従い、壊れていれば飛ばさずに隠す側に倒します（`todo`の節の誤りはダッシュボードに影響しません）。`orca_web`と`vscode`の節は、それぞれ「orca-web との連携」と「VS Code で開く」の節に従い、壊れていれば対応する連携を無効にします。SpecDockは設定のファイルを作りません。
 - **件数の目安**：開いている、エージェントが登録した、`checklist`でない親のタスクの数（`parent_limit`）と、1つの親の開いたサブタスクの数（`subtask_limit`）。超えても登録し、`TODO_LIMIT_EXCEEDED`を警告します。
-- **エラーと警告**：`TODO_INVALID`（2、入力の誤り。`details.problems`、`details.missing`）、`TODO_NESTING_TOO_DEEP`（2）、`TODO_NOT_FOUND`、`TODO_ID_AMBIGUOUS`、`TODO_STATE_INVALID`、`TODO_SUBTASKS_OPEN`、`TODO_PARENT_CLOSED`、`TODO_RECORD_INVALID`、`TODO_SCHEMA_UNSUPPORTED`、`TODO_ID_EXHAUSTED`、`TODO_REGISTRY_UNREADABLE`（登録簿が読めない）、`TODO_REPOSITORY_UNKNOWN`、`TODO_REPOSITORY_UNREADABLE`（どちらも`show <REF>`）（いずれも3）、`TODO_REPOSITORY_INVALID`（2、`--repository`か`REF`の形の誤り）、`TODO_WRITE_INCOMPLETE`（6）、`TODO_CHECK_FAILED`（7）。警告は`TODO_LIMIT_EXCEEDED`、`TODO_SCOPE_UNKNOWN`、`TODO_SETTINGS_INVALID`、`TODO_CONFLICT_COPY`（中身を元のファイルに統合してから写しを消す）、`TODO_RECORD_INVALID`（一覧で読めない記録）、`TODO_FILE_UNKNOWN`、`TODO_CUE_SKIPPED`、`TODO_CUE_FAILED`、集約の`TODO_REPOSITORY_UNREADABLE`、`TODO_REPOSITORY_DUPLICATE`、`TODO_REPOSITORY_UNKNOWN`（登録簿にない`--repository`）。リンクがなければ、ほかのコマンドと同じく`CANONICAL_NOT_LINKED`（次の1手`spec-dock canonical link`）で何も書かずに止まります。
+- **エラーと警告**：`TODO_INVALID`（2、入力の誤り。`details.problems`、`details.missing`）、`TODO_NESTING_TOO_DEEP`（2）、`TODO_NOT_FOUND`、`TODO_ID_AMBIGUOUS`、`TODO_STATE_INVALID`、`TODO_SUBTASKS_OPEN`、`TODO_PARENT_CLOSED`、`TODO_RECORD_INVALID`、`TODO_SCHEMA_UNSUPPORTED`、`TODO_ID_EXHAUSTED`、`TODO_REGISTRY_UNREADABLE`（登録簿が読めない）、`TODO_REPOSITORY_UNKNOWN`、`TODO_REPOSITORY_UNREADABLE`（どちらも`show <REF>`）（いずれも3）、`TODO_REPOSITORY_INVALID`（2、`--repository`か`REF`の形の誤り）、`TODO_WRITE_INCOMPLETE`（6）、`TODO_CHECK_FAILED`（7）。警告は`TODO_LIMIT_EXCEEDED`、`TODO_SCOPE_UNKNOWN`、`TODO_SETTINGS_INVALID`、`TODO_CONFLICT_COPY`（中身を元のファイルに統合してから写しを消す）、`TODO_RECORD_INVALID`（一覧で読めない記録）、`TODO_FILE_UNKNOWN`、`TODO_CONTENT_MISSING`（`details`の`path`、`id`、`missing`、`next_step`で補い方を確認）、`TODO_CUE_SKIPPED`、`TODO_CUE_FAILED`、集約の`TODO_REPOSITORY_UNREADABLE`、`TODO_REPOSITORY_DUPLICATE`、`TODO_REPOSITORY_UNKNOWN`（登録簿にない`--repository`）。リンクがなければ、ほかのコマンドと同じく`CANONICAL_NOT_LINKED`（次の1手`spec-dock canonical link`）で何も書かずに止まります。
+
+## 版の確認と変更の可否
+
+本体（起動した `spec-dock` の版。`spec-dock --version`）と、対象 root の `spec-dock/system/spec-dock-version`（版印）をローカルで比べます。PATH の別の本体、最新のタグ、別 clone の版は見ません。版印は ASCII の数字3つ（`0` 以外は先頭ゼロなし）と末尾の LF 1つで、64バイト以内です。版の一致は変更の許可ではありません。凍結の台帳と切替の手順は[導入・移行・保全の「static資産の更新・削除」](migration.md#static資産の更新削除)に従います。
+
+- 対象：`--project` は Git が示す正確な root、無指定なら cwd の属する root です。`installation` は `--target`（`init` は PATH）を使い、`--project` と食い違えば拒否します。cwd の旧版で別の正しい対象を止めません。実験の隔離、宣言の誤り・schema 3、対象の解決の拒否が先に出て、版の判定はそれを上書きしません。
+- `installation show --project "$ROOT" --json`：`data.result` の `target`、`package_version`（本体）、`version_file`（検証した版印。読めなければ null）、`relation`（`match`／`checkout_older`／`package_older`／`undetermined`）、`reason`（通常 null。判定不能なら `package_invalid`／`missing`／`invalid`／`unsafe`／`unreadable`／`changed`）、`workspace`、`assets[].path` と `assets[].classification`（`current`／`known-old`／`missing`／`unknown`／`unsafe`）を読みます。版印の生の値や推し量った版からコマンドを組み立てません。
+- 診断：版のずれは `SPEC_DOCK_VERSION_MISMATCH`、判定不能は `SPEC_DOCK_VERSION_UNVERIFIED` です。`details` は `location`（変更の停止のとき）、`commit`（固定したコミットのとき）、`target`、`path`、`expected`（本体）、`actual`（版印）、`relation`、`reason`、`next_step` です。text では stderr に `error [コード] location=… target=… package=… checkout=… 関係や理由。次の1手` の1行（閲覧は `warning [コード] …`）、`--json` では `specdock.cli/v2` の1つの外枠だけを stdout に出し、stderr は空です。
+- 結果：閲覧と `installation show` は `warnings` に1回加え、元の成否、出力、ほかの警告を保ちます。変更の入口の停止は `failed`、終了3、`effects` が空で、`recovery.instructions` に同じ次の1手が1件です（再開・自動の巻き戻しなし）。操作を始めた後で止まったときは終了6（partial）で、実行済みの `effects` を残します。再送せず、`effects` と現物の HEAD、branch、選択、作成先、登録、保全物を照らします。
+- `--yes`、`--offline`、CI の環境変数、`--dry-run` は停止を外しません。`next_step` は手順の案内で、更新の許可ではありません。凍結・未確認・改変の先では、案内された `installation update` も実行しません。
+
+| 区分 | 対象 | ずれ・判定不能のとき |
+|---|---|---|
+| `utility` | `help`、`completion`（ほかに `-V`、`--version`、`-h`、`--help`） | project を求めず、そのまま動きます。 |
+| `installation` | `installation init`、`installation show`、`installation update`、`installation uninstall` | init は比較しません（未導入の前提を確かめる）。show は比較値を返して警告します。update は本体が古い（`package_older`）か本体の版が不明（`package_invalid`）なら `--dry-run` でも資産の検査より前に止まり、旧版・欠損・同版は既存の検査へ進みます。uninstall は通常の変更と同じに止まります。 |
+| `diagnosis` | `workspace doctor --raw` | 宣言を解釈できないときは元の診断を返します。宣言が読めれば下の `read` です。 |
+| `commit` | `canonical check` | 検査するコミットの版印だけを見ます。既知の旧版だけなら警告で終了0、資産の違反は `CANONICAL_CHECK_FAILED`（終了7）です。 |
+| `independent` | `canonical sync --registered`（`--loop` を含む）、`canonical unregister`、`pr link`、`pr gate`、`todo list --all-repositories`、`todo list --repository`、`todo show`（完全な参照）、`dashboard list`、`dashboard serve`、`dashboard service install`、`dashboard service status`、`dashboard service uninstall`、`dashboard summary`、`dashboard hide`、`dashboard show`（名前を指定） | 作業ツリーの版を読まず、既存の個別の保護だけが効きます。登録先の版の差でサービスを止めず、配布物だけでは再起動しません。 |
+| `settings` | `todo settings` | 対象を解決できたときだけ警告します。対象のない利用者の設定は続きます。 |
+| `read` | `scope list`、`scope show`、`scope check`、`scope render`、`active show`、`branch show`、`canonical status`、`dependency list`、`dependency check`、`artifact list`、`artifact show`、`experiment list`、`experiment show`、`experiment compare`、`experiment diff`、`experiment history`、`worktree list`、`worktree show`、`workspace sync`、`workspace validate`、`workspace doctor`、`dashboard summary`、`dashboard hide`、`dashboard show`（名前を省略）、`todo list`、`todo show`（この checkout の記録）、`todo check` | 警告を1回加えて続けます。 |
+| `change` | `scope create initiative`、`scope create epic`、`scope create issue`、`scope import github initiative`、`scope import github epic`、`scope import github issue`、`scope edit`、`scope move`、`scope close`、`scope reopen`、`scope delete`、`active set`、`active clear`、`work start`、`work pause`、`work finish`、`branch create`、`branch switch`、`dependency add`、`dependency remove`、`artifact create`、`artifact import file`、`experiment create`、`experiment adopt`、`experiment remove`、`experiment request`、`experiment record`、`worktree create`、`worktree bootstrap`、`worktree remove`、`canonical link`、`canonical sync`（単独）、`canonical accept`、`canonical restore`、`canonical resume`、`canonical remove`、`todo add`、`todo update`、`todo done`、`todo snooze`、`todo cancel`、`todo reopen` | 入口（`source`）では実行の前に止まり、GitHub への要求、Git の変更、選択・正本・同期の状態の書込み、hook はありません。二つ目の対象は下の位置で止まります。 |
+
+止まる位置（`details.location`）：
+
+- `source`：選んだ root の入口です。`branch create` は切り替えないので、ここだけです。
+- `commit`：`work start`、`branch switch`、`worktree create` が使う固定したコミット（`details.commit`）の版印です。既存の読み取りや readiness の照会の後、`--dry-run` の成功や最初の Git の変更より前に止まり、元の root は更新しません。
+- `after_checkout`：`work start`、`branch switch` が切り替えた後の再確認で、実体が変わっていたときです。以後の公開を止め、実行済みの効果は終了6の `effects` に残ります。
+- `bootstrap`：`worktree bootstrap` の確定した実行先で、`--dry-run` の成功や hook より前です。
+- `remove`：`worktree remove` の削除先です。元の受付に加えて検査し、版の合わない対象を別の root から変更しません。
 
 ## JSONと途中失敗
 
@@ -236,6 +297,6 @@ Artifact create/importは `data.result.artifact.path` を使います。Syncは 
 
 ## 導入・移行
 
-詳細は[移行ガイド](migration.md)です。package更新は外部環境だけ、static更新は明示WTだけに作用します。未知改変fileはmanual merge、旧writer停止や復元確認の不足は適用停止です。廃止されたcache/stale、engine pin/maintenance/finalize、registry alias、resume/rollbackの操作を再導入しません。
+詳細は[移行ガイド](migration.md)です。版を切り替える前の台帳の確認、切替表、更新とPR、切り戻しは[「static資産の更新・削除」](migration.md#static資産の更新削除)に従います。package更新は外部環境だけ、static更新は明示WTだけに作用します。未知改変fileはmanual merge、旧writer停止や復元確認の不足は適用停止です。廃止されたcache/stale、engine pin/maintenance/finalize、registry alias、resume/rollbackの操作を再導入しません。
 
 Finishの成功と実装・検証・PR・mergeの完了は別の証拠です。

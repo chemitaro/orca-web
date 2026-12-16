@@ -7,12 +7,12 @@
 ## 使い方
 
 ```sh
-# 人が登録する（題名だけでよい。期限を付けなければ、登録の4時間後）
+# 人が種類を省いて登録する（題名だけでよい。期限を付けなければ、登録の4時間後）
 spec-dock todo add --title "請求先の確認"
 
 # エージェントが登録する（役割、種類、背景と問い、答える場所、所要時間が要る）
 spec-dock todo add --by agent --role worker --kind decide \
-  --title "保存形式はどちらにするか" --body "背景と問い" \
+  --title "保存形式はどちらにするか" --body "既存記録はJSON。YAMLは変換が必要なためJSONを推奨。今日中に決定後、担当が保存処理を実装。調査は続行。" \
   --option a=JSON --option b=YAML --recommend a --reason "既存の記録と同じ" \
   --reply-to "この会話か iss-00551 の PR" --effort 10m --blocks iss-00551
 
@@ -30,6 +30,9 @@ spec-dock todo reopen t-7k3m
 ```
 
 - 種類（`--kind`）は `decide`（選ぶ）、`check`（確かめる）、`operate`（操作する）、`act`（期限のある行為）、`todo`（そのほか。人が登録するものだけで、`--by agent --kind todo` は `TODO_INVALID`）、`checklist`（会話の束）です。エージェントが選ぶのは `decide`、`check`、`operate`、`act`、`checklist` です。
+- 人もエージェントも `decide` には空白でない本文（`--body` または `--body-file`）、異なるキーの `--option KEY=TEXT` 2件以上、その中の `--recommend KEY` と空白でない理由 `--reason TEXT` が必要です。本文には決めること、背景と根拠、各案の影響、分析と推奨理由、止まる仕事と続ける仕事、期限と回答後の担当・行動を書きます。
+- `todo update` で親の種類・本文・選択肢・推奨を指定すると、同じ値でも更新後が `decide` なら判断材料をすべて検査します。未指定欄は保持し、選択肢の指定は全置換です。推奨キーと理由は一緒に指定します。題名や期限だけの変更は対象外です。
+- `todo check` は有効な親（`open` と `snoozed`）の本文不足と、`decide` の選択肢不足・推奨なしを親ごとに1件の `TODO_CONTENT_MISSING` で知らせます。警告だけなら終了0です。
 - ID は `t-` と4文字、サブタスクは `t-xxxx.1` です。大文字で入力しても受けます。
 - 期限（`--due`）は `30m`、`4h`、`2d`、`YYYY-MM-DD`、時間帯つきの ISO 8601 で書きます。過去の時刻は `TODO_INVALID` です。
 - 開いたサブタスクがある親は、`todo done` が `TODO_SUBTASKS_OPEN` で止まります。全部閉じてから、か `--include-subtasks` を付けます。
