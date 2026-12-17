@@ -19,6 +19,15 @@ Business commands support Linux and macOS with Python 3.10+. Other operating sys
 
 Choose package update, static installation/update, or lifecycle operation according to the layer that actually owns the requested outcome. Do not describe parity between layers as proof that another layer was updated.
 
+## 版と凍結
+
+ここは、下の `canonical link`、`work finish`、`installation update` などの案内より先に従う。手順の全体は `spec-dock/docs/migration.md` の「static資産の更新・削除」、診断の読み方とコマンドごとの扱いは `spec-dock/docs/reference_cli.md` の「版の確認と変更の可否」にある。
+
+- 変更（通常の変更とその `--dry-run`、`installation update` と `uninstall`、直接の編集、PR の反映）を依頼・割当・実行する前に、所管の GM・PM の Scope 直下の `discussions/freeze-ledger.json` で、その repository の最新の行と共有の状態を確かめる。凍結、未確認、根拠の欠け、矛盾、未同期なら変更せず、統括（いなければ利用者）に返す。版が一致していても同じ。閲覧は続けてよい。CLI は台帳を読まない。台帳を作り、追記するのは所管の GM・PM だけ。
+- `SPEC_DOCK_VERSION_MISMATCH` か `SPEC_DOCK_VERSION_UNVERIFIED` で止まったら、同じコマンドを再送せず、`details.next_step` と `spec-dock installation show --target <root> --json` で照合して統括に返す。`next_step` は更新の許可ではない。`spec-dock/system/spec-dock-version` だけを直さない。選択を偽らない。止まったまま `canonical link` や `work finish` を繰り返さない。
+- 閲覧の結果に付いた同じ警告は、結果を使ってよいが、書く許可にはならない。
+- 終了6（partial）なら、`effects` と現物（HEAD、branch、選択、作成先、登録、保全物）を照らしてから、新しい明示の操作を決める。
+
 ## 仕様の扱い
 
 `spec-dock/workspace.json` の `schema_version` が 4 のリポジトリでは、次に従う。
@@ -39,6 +48,10 @@ Choose package update, static installation/update, or lifecycle operation accord
 - リンクを消すときは `rm spec-dock/initiatives` と書く。末尾に `/` を付けない。mainのチェックアウトで `git clean -ff` を使わない。
 
 利用者向けの用意、ツールの設定の1行、同期が止まったときの扱いは `spec-dock/docs/canonical.md` にある。
+
+## 作業の休止と再開
+
+`active clear` はこの作業ツリーの選択だけを解除し、GitHub に作業中の印を残します。途中で休むときは、開始・終了処理が終わり、他の PC で作業していないことを確かめてから `spec-dock work pause iss-3 --yes` を実行します。選択が空でも使えます。別の Scope を選択中か、同じ clone の他の worktree で対象を選択中なら停止します。再開には `spec-dock work start iss-3 --branch iss-00003` のように既存のブランチを指定します。完了するときは `work finish` で仕様の保存を確認して閉じます。休止に失敗したら自動で再送せず、GitHub、`spec-dock scope show iss-3 --json`、各 worktree の `spec-dock active show --json` を照合します。
 
 ## CUE の Scope と説明資料
 
@@ -77,6 +90,9 @@ Read help, inspect the necessary preconditions, execute the in-scope command and
 
 - 登録しない：会話の中で答えが返るもの（Claude Code や Codex の複数の質問も同じ）。PR のマージ待ち（ダッシュボードの表示を使う。意図して登録するのは妨げない）。作業者から統括への問いは Orca で行う。統括が答えられず人に上げるときだけ、統括が `decide` で登録する。
 - 登録する：答えを待ったままターンを終えるとき、人しかできない操作をすぐにしてもらえないとき、数日かかる確かめ、期限のある行為。`spec-dock todo add --by agent --role <役割> --kind <種類>`（`decide`、`check`、`operate`、`act`、`checklist` から選ぶ。`todo` は人だけ）で、`--body`（背景と問い。束にも要る）、`--reply-to`（答える場所）、`--effort`（所要時間）を書く。`decide` は選択肢と推奨を付ける。止める Scope があれば `--blocks <ID>` を付ける。登録してから、止まらない作業を続ける。
+- 人もエージェントも `decide` には空白でない本文（`--body` または `--body-file`）、異なるキーの `--option KEY=TEXT` 2件以上、その中の `--recommend KEY` と空白でない理由 `--reason TEXT` が必要です。本文には決めること、背景と根拠、各案の影響、分析と推奨理由、止まる仕事と続ける仕事、期限と回答後の担当・行動を書きます。
+- `todo update` は親もサブタスクも `--note` だけで履歴に1件追記します。`--note` が未指定で欄に変更がなければ `unchanged` です。`--dry-run` は更新予定を表示し、保存しません。親の種類・本文・選択肢・推奨を指定すると、同じ値でも更新後が `decide` なら判断材料をすべて検査します。未指定欄は保持し、選択肢の指定は全置換です。推奨キーと理由は一緒に指定します。題名や期限だけの変更は対象外です。
+- `todo check` は有効な親（`open` と `snoozed`）の本文不足と、`decide` の選択肢不足・推奨なしを親ごとに1件の `TODO_CONTENT_MISSING` で知らせます。警告だけなら終了0です。
 - 束：1回の会話で全部の答えが返らない2つ以上の項目は、あらかじめ `--kind checklist` と `--item` で束にして登録する（束にも既定の期限が付く）。答えを受けるたびにサブタスクを閉じ、返事の終わりに `spec-dock todo show <親>` で残りを示す。1回の会話で終わる複数の問いは束にしない。
 - 閉じる：答えを受けた担当が `spec-dock todo done <ID> --record <原文の記録>` で閉じ、原文の記録（ファイルか URL）へのリンクを残す。統括は、始めるときに `spec-dock todo list` を読み、答えが出たのに閉じていないものを閉じる。
 - 守ること：秘密の値を書かない（操作のコマンドは書いてよい）。Claude Code の隔離セッション（`--worktree`）では、仕様と同じく読むだけにし、登録は統括に頼む。
