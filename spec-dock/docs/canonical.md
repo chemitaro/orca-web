@@ -585,7 +585,7 @@ adopt を実行すると、排他の中で実験、正本、記録、候補、�
 | `CANONICAL_CHECK_FAILED` | 7 | 失敗ごとに示したパスを、既定のブランチから外す（下の `canonical check` の失敗の種類） |
 | `SPEC_PATH_TRACKED`、`CATALOG_PATH_TRACKED`、`SCOPE_METADATA_TRACKED` | 7（`canonical check` の失敗） | 示したパスを、コードのブランチから外すPRを作る |
 | `WORKSPACE_NOT_MIGRATED`、`WORKSPACE_DECLARATION_INVALID` | 7（同上） | 宣言を版4の正しい形にする（移行の `cut` のブランチを使う） |
-| `STATIC_ASSET_INVALID` | 7（同上） | 凍結・未確認でない許可された対象だけ、`spec-dock installation update` で配布資産を上げる。知らない中身は手でマージする |
+| `STATIC_ASSET_INVALID` | 7（同上） | 共有先に台帳がないと確認できた場合と、正常な台帳に対象行がない場合は未凍結として進める。凍結・破損・矛盾・競合・確認不能なら変更を止める。確認できないときは統括（いなければ利用者）に照合を返す。許可された対象だけ、`spec-dock installation update` で配布資産を上げる。知らない中身は手でマージする |
 | `SPEC_DOCK_VERSION_MISMATCH` | 警告（`canonical check` で既知の旧版だけなら終了コード0。閲覧と `installation show`）／3（通常の変更の入口。`effects` は空）／6（partial。操作を始めた後に止まった） | 本体と版印の版がずれている。`details.next_step` と `installation show` で照合し、凍結の台帳と切替の手順（[導入・移行・保全](migration.md#static資産の更新削除)）に従う。案内は更新の許可ではない。版印だけを直さない |
 | `SPEC_DOCK_VERSION_UNVERIFIED` | 警告（閲覧と `installation show`）／3（通常の変更の入口）／6（partial） | 版を判定できない（`reason`）。示した実体と権限、本体を確かめ、`spec-dock installation show --target <root> --json` で照合する。欠損の補充は対象と許可を確かめてから |
 | `IGNORE_RULES_MISSING` | 7（同上） | `spec-dock installation update`（`.gitignore` が配布物のとき）か、無視の3行を手で足す |
