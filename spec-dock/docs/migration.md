@@ -453,6 +453,21 @@ SpecDock 0.5.0 は、`spec-dock/workspace.json` の `schema_version` が 4 の�
 3. 差分を PR にまとめ、検査後に本体を切り替え、常駐の Dashboard を再起動します。各作業ツリーで `spec-dock --version` が 0.9.20、`installation show` の relation が `match`、再予行で変更なしと確かめて再開します。
 4. 0.9.19 に戻すときは展開と回答の受付を止め、回答履歴と作業中の編集を保全します。退避先の `static/` と照合し、更新の PR 全体を取り消して7件を復元します。検証済みの 0.9.19 の wheel に戻し、常駐の Dashboard を再起動して版を再確認します。旧 CLI の `installation update` で逆向きに更新せず、未反映の回答は会話で確認してください。
 
+## 0.9.21 への更新
+
+- #844 更新前に、エージェントが呼ぶ `todo add`、`update`、`done`、`snooze`、`cancel`、`reopen` に毎回 `--by agent` を付けてください。`--json`、`--yes`（`-y`）、`--non-interactive` のいずれかを使う場合や標準入力が端末でない場合は、予行でも `--by agent` または `--by human` が必須です。人が対話端末でこれらの指定を使わずに操作すると、従来どおり human として扱います。
+- #854 `work start` は同じ clone の移行前の worktree（schema 3）を照合から外します。古い記録が残っていても開始できます。識別の不一致で止まった場合は `error.details.record_path` と `error.details.worktree_path` で原因の記録と作業ツリーを確認できます。
+- #860 同じ clone の別の worktree で物理識別が一致しない記録は、移行済みかどうかを問わず `work start` が読み飛ばします。記録ごとに警告 `SIBLING_SELECTION_IGNORED` が出て、`record_path` と `worktree_path` を確認できます。
+- #853 回答通知の件名と本文で、本人の回答を Dashboard が中継したことを明示します。
+- #820 Dashboard の全リポジトリ表示では「↑↓」から同じ親の中でドラッグまたは上下ボタンで並べ替えられます。子孫も一緒に移動し、順序はこのブラウザーに保存されます。「名前順に戻す」でも絞り込みは残ります。人のタスクでは候補だけが並び替わり、行と「次の未回答」は急ぐ順のままです。
+
+「版を切り替える前に」に従い、凍結中または状態を確認できない先を除きます。0.9.20 から変わる静的資産は `.agents/skills/spec-dock/SKILL.md`、`spec-dock/docs/reference_cli.md`、`spec-dock/docs/todo.md`、`spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の5件です。
+
+1. 独立した環境に検証済みの 0.9.21 の wheel を導入します。その CLI で `spec-dock installation show --project "$ROOT" --json` を確認し、許可された対象だけで `spec-dock installation update --target "$ROOT" --dry-run --json` の変更予定を照合します。
+2. `spec-dock installation update --target "$ROOT" --backup-dir "$BACKUP" --yes` で更新します。退避先は既存の親の下の未使用の絶対パスです。途中のリンクを解決した実体がすべての作業ツリー、Git 管理領域、導入したパッケージとその環境の外にあることを確認します（#807）。
+3. 差分を PR にまとめ、検査後に本体を切り替え、常駐の Dashboard を再起動します。各作業ツリーで `spec-dock --version` が 0.9.21、`installation show` の relation が `match`、再予行で変更なしと確かめて再開します。
+4. 0.9.20 に戻すときは展開と回答の受付を止め、回答履歴と作業中の編集を保全します。退避先の `static/` と照合し、更新の PR 全体を取り消して5件を復元します。検証済みの 0.9.20 の wheel に戻し、常駐の Dashboard を再起動して版を再確認します。旧 CLI の `installation update` で逆向きに更新せず、未反映の回答は会話で確認してください。
+
 ## 新規導入
 
 ```sh

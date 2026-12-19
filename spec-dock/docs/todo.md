@@ -6,6 +6,13 @@
 
 ## 使い方
 
+`todo add`・`update`・`done`・`snooze`・`cancel`・`reopen` の `--by` は操作した者を示します。依頼先が本人でも、エージェントは端末や子・一括操作でも毎回 `--by agent` を付けます。人が省略できるのは標準入力が端末で、`--json`、`--non-interactive`、`--yes`（`-y`）をどれも使わないときだけです。`--dry-run` でも同じです。省略できない場合は `TODO_INVALID`（終了2）で保存せずに止まります。
+
+- 人が端末で入力する例は `spec-dock todo add --title "請求先の確認"` です。
+- 人の自動処理では `spec-dock todo add --title "請求先の確認" --by human --json` とします。
+- エージェントが本文を直す例は `spec-dock todo update ID --by agent --body-file request.md --json` です。
+- `todo list`・`todo show` と、agent として回収する `todo collect` に `--by` は付けません。Dashboard の回答と訂正は human として記録されます。
+
 ```sh
 # 人が種類を省いて登録する（題名だけでよい。期限を付けなければ、登録の4時間後）
 spec-dock todo add --title "請求先の確認"
@@ -22,17 +29,17 @@ spec-dock todo add --by agent --role coordinator --kind checklist --title "リ�
 
 spec-dock todo list                 # 開いたタスク（期限切れ、近いもの、止めているもの、…の順）
 spec-dock todo show t-7k3m          # 1件と、サブタスクの残り
-spec-dock todo done t-7k3m --choice a --record docs/decisions/x.md   # 画面の回答歴がない親を、会話などで受けた答えで閉じる
-spec-dock todo done t-7k3m.1 --record https://example.com/thread/1   # サブタスクを閉じる
-spec-dock todo snooze t-7k3m --until 2026-12-01   # 指定の日まで一覧から隠す
-spec-dock todo cancel t-7k3m --reason "不要になった"
-spec-dock todo reopen t-7k3m
+spec-dock todo done t-7k3m --by agent --choice a --record docs/decisions/x.md   # 画面の回答歴がない親を、会話などで受けた答えで閉じる
+spec-dock todo done t-7k3m.1 --by agent --record https://example.com/thread/1   # サブタスクを閉じる
+spec-dock todo snooze t-7k3m --by agent --until 1d   # 1日後まで一覧から隠す
+spec-dock todo cancel t-7k3m --by agent --reason "不要になった"
+spec-dock todo reopen t-7k3m --by agent
 ```
 
 - 種類（`--kind`）は `decide`（選ぶ）、`check`（確かめる）、`operate`（操作する）、`act`（期限のある行為）、`todo`（そのほか。人が登録するものだけで、`--by agent --kind todo` は `TODO_INVALID`）、`checklist`（会話の束）です。エージェントが選ぶのは `decide`、`check`、`operate`、`act`、`checklist` です。
 - 人もエージェントも `decide` には空白でない本文（`--body` または `--body-file`）、異なるキーの `--option KEY=TEXT` 2件以上、その中の `--recommend KEY` と空白でない理由 `--reason TEXT` が必要です。本文には決めること、背景と根拠、各案の影響、分析と推奨理由、止まる仕事と続ける仕事、期限と回答後の担当・行動を書きます。
 - `todo update` で親の種類・本文・選択肢・推奨を指定すると、同じ値でも更新後が `decide` なら判断材料をすべて検査します。未指定欄は保持し、選択肢の指定は全置換です。推奨キーと理由は一緒に指定します。題名や期限だけの変更は対象外です。
-- 親の種類だけを変えると選択肢と推奨は残ります。判断を確認に変えて両方を外す例は `spec-dock todo update ID --kind check --clear-options` です。`--clear-recommendation` は選択肢を残し、推奨キーと理由だけを外します。更新後が `decide` の場合や、解決時の選択を失う場合は解除できません。回答が未回収の間は更新できず、回収後は選択肢と推奨の値を変えられません。
+- 親の種類だけを変えると選択肢と推奨は残ります。判断を確認に変えて両方を外す例は `spec-dock todo update ID --kind check --clear-options --by agent` です。`--clear-recommendation` は選択肢を残し、推奨キーと理由だけを外します。更新後が `decide` の場合や、解決時の選択を失う場合は解除できません。回答が未回収の間は更新できず、回収後は選択肢と推奨の値を変えられません。
 - `todo check` は有効な親（`open` と `snoozed`）の本文不足と、`decide` の選択肢不足・推奨なしを親ごとに1件の `TODO_CONTENT_MISSING` で知らせます。警告だけなら終了0です。
 - ID は `t-` と4文字、サブタスクは `t-xxxx.1` です。大文字で入力しても受けます。
 - 期限（`--due`）は `30m`、`4h`、`2d`、`YYYY-MM-DD`、時間帯つきの ISO 8601 で書きます。過去の時刻は `TODO_INVALID` です。
@@ -240,13 +247,13 @@ spec-dock todo add --by agent --role coordinator --kind decide \
 
 ### 担当の回収と完了
 
-ここが、回答歴のある親の閉じ方です。画面の回答歴がない親（会話など画面の外で答えを受けたもの）は、上の使い方の `todo done ID --record` で閉じ、回収 ID を付けません。
+ここが、回答歴のある親の閉じ方です。画面の回答歴がない親（会話など画面の外で答えを受けたもの）は、上の使い方の `todo done ID --by agent --record` で閉じ、回収 ID を付けません。
 
 1. 着手と再開のとき：`spec-dock todo list --status answered --all-repositories --json`（回収待ち。`derived.answer_state` が `pending`）と、`spec-dock todo list --status open --all-repositories --json`（`derived.answer_state` が `collected` の回収済みで未完了）の2つを読みます。既定の絞り込みは `open` です。`counts.answered` は絞り込み前の数です。`repositories` の `status`（`unreadable`、`duplicate`）と警告を見て、空の一覧だけで判断しません。登録簿にない作業先（`canonical link --no-schedule`）は、そのチェックアウトで `spec-dock todo list --status answered --json` と `spec-dock todo list --status open --json` を読み、同じ条件で回収待ちと回収済みの未完了を探します。
 2. 対象の照合：登録済みの作業先では `items` の `repository` と `ref` を確かめ、`spec-dock todo show REF --json` と、対象のチェックアウトの `spec-dock todo show ID --json` を突き合わせます。登録簿にない作業先では `REF` を使わず、対象のリポジトリとチェックアウトを確認し、個別一覧の親 ID・題名・回答履歴を同じ場所の `spec-dock todo show ID --json` と照合します。
 3. 回収：回収待ちなら、`show` の `data.result.revision` で `spec-dock todo collect ID --expect-revision HEX --json` を実行します。回収は親 ID だけで、`REF` とサブタスクでは回収できません。成功した `data.result` の `todo.history[derived.answer_index].note`（受け取った原文）と `derived.collection_id`（回収 ID）を組で保持します。版を省くと処理したときの最新版を受け取ります。`--dry-run` の予定や一覧の値を回収 ID に使いません。回収すると親は `open` に戻ります。
 4. 再開：回収済みなら、`show` の全部の回収の区切りと、実際の反映先から続けます。追記があれば、前の回収 ID が残っていても回収待ちを先にします。別の担当が回収し直していたら、回収 ID だけを差し替えず、反映していない分を照らします。
-5. 完了：反映した後、サブタスクを処理してから `spec-dock todo done ID --by agent --expect-collection UUID --record PATH --json` で閉じます。`--record` には答えの原文の参照を必ず渡します。反映の事実は別に確かめ、自由文から `--choice` を推し量りません。回収待ちの間は親もサブタスクも閉じません。回収後の取り消しも `spec-dock todo cancel ID --reason TEXT --expect-collection UUID` です。初めの答えの後は、延期と問いの差し替えはできません。
+5. 完了：反映した後、サブタスクを処理してから `spec-dock todo done ID --by agent --expect-collection UUID --record PATH --json` で閉じます。`--record` には答えの原文の参照を必ず渡します。反映の事実は別に確かめ、自由文から `--choice` を推し量りません。回収待ちの間は親もサブタスクも閉じません。回収後の取り消しも `spec-dock todo cancel ID --reason TEXT --expect-collection UUID --by agent` です。初めの答えの後は、延期と問いの差し替えはできません。
 6. 止まったとき：`TODO_ANSWER_STALE`（古い版か回収 ID）、`TODO_ANSWER_STATE`（状態の違い）、終了6（partial）、応答が分からないときは再送しません。`todo show`、`todo check`、`canonical status`、ファイルの実体と `effects` を確かめます。`TODO_CONFLICT_COPY` では、写しにしか答えがなくても完了が通る場合があります。両方の原文を保全して統合し、検査が通るまで反映と完了を止めます。
 
 ## 記録の形
