@@ -436,6 +436,23 @@ SpecDock 0.5.0 は、`spec-dock/workspace.json` の `schema_version` が 4 の�
 3. 差分を PR にまとめ、検査後に本体を切り替え、常駐の Dashboard を再起動します。各作業ツリーで `spec-dock --version` が 0.9.19、`installation show` の relation が `match`、再予行で変更なしと確かめて再開します。
 4. 0.9.18 に戻すときは展開と回答の受付を止め、回答履歴と作業中の編集を保全します。退避先の `static/` と照合し、更新の PR 全体を取り消して9件を復元します。検証済みの 0.9.18 の wheel に戻し、常駐の Dashboard を再起動して版を再確認します。旧 CLI の `installation update` で逆向きに更新せず、未反映の回答は会話で確認してください。
 
+## 0.9.20 への更新
+
+- #819 Dashboard の横断画面で表示するリポジトリと並び順を選べます。選択はブラウザーに保存され、個別画面は引き続き使えます。
+- #839 正本の同期で古い `index.lock` が残った場合は `spec-dock canonical status` の案内に従います。Git のタイムアウトを記録し、処理結果が不明な場合は同期を止めます。状態を確認してから再開してください。
+- #842 広い画面では todo 本文の表や図が横幅を使えるようになりました。注意書きなどの記法と例は [本文で使える部品](todo.md#本文で使える部品) にあります。
+- #832 `spec-dock dashboard sender --set HANDLE` で共通の送信元を設定すると、Dashboard は親への回答・訂正・追記を保存後、担当へ Orca で一度だけ通知します。保存と通知の結果は別々に表示されます。通知が届かなくても回答を再送せず、担当は `todo list --status answered` で回収待ちを確認します。解除は `spec-dock dashboard sender --clear` です。
+- #847 外付けボリュームの再マウントでデバイス番号が変わっても、v2 の作業先記録はボリューム UUID と inode で照合し、同じ作業先での `work start` が止まる問題を修正しました。
+
+旧版の checkout に物理識別子だけが一致しない記録が残った場合、全記録がこの条件を満たし、Git の追跡外かつ無視対象なら静的更新前に解除できます。作業者が停止したことと対象の ROOT を確認し、`spec-dock active clear --project ROOT --all --dry-run --json` で予定と版の警告を確認します。意図どおりなら `spec-dock active clear --project ROOT --all --yes --json` でローカル記録だけを解除します。リンクと GitHub の作業中表示は変わりません。作業開始前に版をそろえてください。
+
+「版を切り替える前に」に従い、凍結中または状態を確認できない先を除きます。0.9.19 から変わる静的資産は `.agents/skills/spec-dock/SKILL.md`、`spec-dock/docs/README.md`、`spec-dock/docs/cli-redesign-guide.html`、`spec-dock/docs/reference_cli.md`、`spec-dock/docs/todo.md`、`spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の7件です。
+
+1. 独立した環境に検証済みの 0.9.20 の wheel を導入します。その CLI で `spec-dock installation show --project "$ROOT" --json` を確認し、許可された対象だけで `spec-dock installation update --target "$ROOT" --dry-run --json` の変更予定を照合します。
+2. `spec-dock installation update --target "$ROOT" --backup-dir "$BACKUP" --yes` で更新します。退避先は既存の親の下の未使用の絶対パスです。途中のリンクを解決した実体がすべての作業ツリー、Git 管理領域、導入したパッケージとその環境の外にあることを確認します（#807）。
+3. 差分を PR にまとめ、検査後に本体を切り替え、常駐の Dashboard を再起動します。各作業ツリーで `spec-dock --version` が 0.9.20、`installation show` の relation が `match`、再予行で変更なしと確かめて再開します。
+4. 0.9.19 に戻すときは展開と回答の受付を止め、回答履歴と作業中の編集を保全します。退避先の `static/` と照合し、更新の PR 全体を取り消して7件を復元します。検証済みの 0.9.19 の wheel に戻し、常駐の Dashboard を再起動して版を再確認します。旧 CLI の `installation update` で逆向きに更新せず、未反映の回答は会話で確認してください。
+
 ## 新規導入
 
 ```sh
