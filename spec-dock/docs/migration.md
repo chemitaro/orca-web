@@ -468,6 +468,19 @@ SpecDock 0.5.0 は、`spec-dock/workspace.json` の `schema_version` が 4 の�
 3. 差分を PR にまとめ、検査後に本体を切り替え、常駐の Dashboard を再起動します。各作業ツリーで `spec-dock --version` が 0.9.21、`installation show` の relation が `match`、再予行で変更なしと確かめて再開します。
 4. 0.9.20 に戻すときは展開と回答の受付を止め、回答履歴と作業中の編集を保全します。退避先の `static/` と照合し、更新の PR 全体を取り消して5件を復元します。検証済みの 0.9.20 の wheel に戻し、常駐の Dashboard を再起動して版を再確認します。旧 CLI の `installation update` で逆向きに更新せず、未反映の回答は会話で確認してください。
 
+## 0.9.22 への更新
+
+Dashboard の単独タブで、右上の歯車から「全体の設定」を開けます（#821）。作業を終えた repository の「表示しない」をオンにすると、この PC の Dashboard を見るすべてのブラウザーで、次の取得から選択・絞り込み・並べ替えと横断の全画面（概況、構造、人のタスク）から消えます。登録と同期は続きます。CLI の `dashboard hide`、`dashboard show` と同じ印を使います。
+
+再表示するには、切り替えメニュー末尾の「表示しない N件（全体の設定）」から開き、該当行の「表示しない」をオフにします。設定ファイルで隠した行や登録先を一意に判別できない行など、鍵の付いた行は変更できません。埋め込みでは歯車もリンクも表示されません。
+
+「版を切り替える前に」に従い、凍結中または状態を確認できない先を除きます。0.9.21 から変わる静的資産は `spec-dock/docs/reference_cli.md`、`spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の3件です。
+
+1. 独立した環境に検証済みの 0.9.22 の wheel を導入します。その CLI で `spec-dock installation show --project "$ROOT" --json` を確認し、許可された対象だけで `spec-dock installation update --target "$ROOT" --dry-run --json` の変更予定を照合します。
+2. `spec-dock installation update --target "$ROOT" --backup-dir "$BACKUP" --yes` で更新します。退避先は既存の親の下の未使用の絶対パスです。途中のリンクを解決した実体がすべての作業ツリー、Git 管理領域、導入したパッケージとその環境の外にあることを確認します（#807）。
+3. 差分を PR にまとめ、検査後に本体を切り替え、常駐の Dashboard を再起動します。各作業ツリーで `spec-dock --version` が 0.9.22、`installation show` の relation が `match`、再予行で変更なしと確かめて再開します。
+4. 0.9.21 に戻すときは展開と回答の受付を止め、回答履歴と作業中の編集を保全します。退避先の `static/` と照合し、更新の PR 全体を取り消して3件を復元します。検証済みの 0.9.21 の wheel に戻し、常駐の Dashboard を再起動して版を再確認します。旧 CLI の `installation update` で逆向きに更新せず、非表示の印は旧版でも CLI で確認してください。
+
 ## 新規導入
 
 ```sh
