@@ -416,7 +416,6 @@ test('監視用は完了した頂点でも配下が稼働中なら残し、監�
           working: number;
           model: string;
           effort: string;
-          memberIds: string[];
           team: { status: string; depth: number; effort: string | null }[];
         }[];
       }>();
@@ -429,7 +428,7 @@ test('監視用は完了した頂点でも配下が稼働中なら残し、監�
       assert.equal(root.team.length, 8);
       assert.equal(root.model, 'raw-model');
       assert.equal(root.effort, 'raw-effort');
-      assert.equal(root.memberIds.length, 10);
+      assert.doesNotMatch(JSON.stringify(root), /"(memberIds|issue|bot|key)":/);
       assert.equal(root.team[0]?.effort, null);
       assert.equal(root.more, 2);
       assert.ok(root.team.every((n) => n.status === 'monitoring' && n.depth === 1));
