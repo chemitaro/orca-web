@@ -1,7 +1,9 @@
 // Orca の内部の Unix ソケットの RPC の境界。1回の接続で1つの要求を NDJSON の1行で送り、同じ id の応答を1つ受けて閉じる。
 // 形は stablyai/orca v1.4.249 の src/main/runtime/rpc/unix-socket-transport.ts と errors.ts に合わせる。
+
 import { randomUUID } from 'node:crypto';
 import { createConnection } from 'node:net';
+import { noteActivity } from '../watchdog.ts';
 import { clip } from './orca-cli.ts';
 import type { RuntimeEndpoint, RuntimeLocator } from './runtime.ts';
 
@@ -44,6 +46,7 @@ export class ResponseDecoder<T = unknown> {
   readonly #method: string;
   readonly #maxFrameBytes: number;
   #buffer = '';
+  #bytes = 0;
   #done = false;
   /** keepalive の行を受けたら呼ぶ（時間切れを延ばす）。 */
   onKeepalive: () => void = () => {};
@@ -55,12 +58,24 @@ export class ResponseDecoder<T = unknown> {
   }
 
   feed(chunk: string): RpcOutcome<T> | null {
+    noteActivity('rpc');
     if (this.#done) return null;
-    this.#buffer += chunk;
-    let newline = this.#buffer.indexOf('\n');
-    while (newline !== -1) {
-      const line = this.#buffer.slice(0, newline).trim();
-      this.#buffer = this.#buffer.slice(newline + 1);
+    // socket.setEncoding('utf8') が文字境界を保つ。到着済みの部分を断片ごとに再走査しない。
+    let start = 0;
+    while (start < chunk.length) {
+      const newline = chunk.indexOf('\n', start);
+      const part = chunk.slice(start, newline === -1 ? undefined : newline);
+      this.#bytes += Buffer.byteLength(part);
+      if (this.#bytes > this.#maxFrameBytes) {
+        this.#done = true;
+        return failure('oversized', `${this.#method}: response line exceeds ${this.#maxFrameBytes} bytes`);
+      }
+      this.#buffer += part;
+      if (newline === -1) break;
+      const line = this.#buffer.trim();
+      this.#buffer = '';
+      this.#bytes = 0;
+      start = newline + 1;
       if (line) {
         const outcome = this.#line(line);
         if (outcome) {
@@ -68,11 +83,6 @@ export class ResponseDecoder<T = unknown> {
           return outcome;
         }
       }
-      newline = this.#buffer.indexOf('\n');
-    }
-    if (Buffer.byteLength(this.#buffer, 'utf8') > this.#maxFrameBytes) {
-      this.#done = true;
-      return failure('oversized', `${this.#method}: response line exceeds ${this.#maxFrameBytes} bytes`);
     }
     return null;
   }

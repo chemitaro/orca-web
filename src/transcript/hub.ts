@@ -1,7 +1,9 @@
 // 共有の見張り。エージェントの id ごとに1つの見張りが、末尾を短い間隔で読み直し、前の窓との差を購読者に配る。
 // Orca の Unix ソケットは購読の口（streaming の method）を拒むので、読み直しで追記と置き換えを作る。
 // 見る人がいなくなったら見張りを止める。窓はセッションの鍵ごとに持ち、鍵が変われば置き換えにする（別の会話を混ぜない）。
+
 import type { TranscriptErrorCode, TranscriptReader, TranscriptTarget } from '../orca/read-transcript.ts';
+import { noteActivity } from '../watchdog.ts';
 import { diffWindow } from './diff.ts';
 import { buildDocument, normalizePage, type TranscriptDocument, type TranscriptMessage } from './normalize.ts';
 
@@ -182,6 +184,7 @@ export class TranscriptHub {
       this.#fail(watch, read.error);
       return;
     }
+    noteActivity('transcript');
     const messages = normalizePage(read.page);
     if (!messages) {
       this.#fail(watch, 'unknown_shape');

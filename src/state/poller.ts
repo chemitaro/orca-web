@@ -1,6 +1,7 @@
 // 共有のポーリング。Orca を読むのはここだけで、要求（/api/state）はキャッシュから正規化して返す。
 // 取得元を3つの組に分け、組ごとに間隔と次の時刻を持つ。見る人がいなければ間隔を遅くする。
 // 失敗しても、取得元ごとに最後に成功した値を残す。
+
 import { type BotExtras, resolveBotAttribution } from '../apex/bots.ts';
 import {
   buildOrchestrationExtras,
@@ -28,6 +29,7 @@ import type {
 } from '../orca/read-state.ts';
 import { SOURCE_NAMES } from '../orca/read-state.ts';
 import type { ThreadReader } from '../orca/read-threads.ts';
+import { noteActivity } from '../watchdog.ts';
 import { BellMemory } from './bells.ts';
 import { ChatOptionsCache, type ChatSession } from './chat-options-cache.ts';
 import type { Connection, StateDocument } from './model.ts';
@@ -231,6 +233,7 @@ export class StatePoller {
 
   /** 期限の来た組を読む。 */
   async tick(): Promise<void> {
+    noteActivity('poll');
     const now = this.#now();
     const due = GROUPS.filter((g) => now >= this.#next[g]);
     if (due.length === 0) return;
@@ -357,6 +360,7 @@ export class StatePoller {
 
   /** 待たずに、今のキャッシュから正規化する。 */
   snapshotSync(): StateDocument {
+    noteActivity('snapshot');
     const snap = <T>(name: SourceName): SourceSnapshot<T> => {
       const s = this.#sources[name];
       return {
