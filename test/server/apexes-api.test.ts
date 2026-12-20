@@ -340,3 +340,88 @@ test('iss-00120 T-05: /api/apexes の頂点に bell を返し、project で絞�
     for (const item of plain.items) assert.deepEqual(item.bell, { known: false, unread: null, sortAt: null });
   });
 });
+
+test('監視用は同一オリジンの GET で取得済みの世代だけを使い、閲覧を登録しない', async () => {
+  const path = '/api/monitor';
+  let reads = 0;
+  const data = state();
+  await withApp(
+    {
+      runs: {
+        noteViewer() {
+          assert.fail('viewer');
+        },
+        async snapshot() {
+          throw Error('refresh');
+        },
+        cachedWithExtras() {
+          reads++;
+          return { state: data, extras: orchestration({}).extras, generation: 1 };
+        },
+      },
+    },
+    async (send, origin) => {
+      assert.equal((await send(path, 'POST')).status, 405);
+      assert.equal((await send(path, 'GET', { origin: 'https://other.example' })).status, 403);
+      assert.equal(reads, 0);
+      const reply = await send(path, 'GET', { origin });
+      assert.equal(reply.status, 200);
+      assert.equal(reply.headers['access-control-allow-origin'], undefined);
+      const doc = reply.json<{ items: { id: string }[]; at: string | null; stale: boolean }>();
+      assert.deepEqual(
+        doc.items.map((x) => x.id),
+        ['a'],
+      );
+      assert.equal(doc.at, data.sources.worktreePs.lastSuccessAt);
+      assert.doesNotMatch(reply.text, /"(path|questions|extras|detail|reasons|badges)":/);
+      data.stale = true;
+      assert.equal((await send(path)).json<{ stale: boolean }>().stale, true);
+      assert.equal(reads, 2);
+    },
+  );
+  await withApp({}, async (send) => {
+    assert.equal((await send(path)).status, 503);
+  });
+});
+
+test('監視用は完了した頂点でも配下が稼働中なら残し、監視中の印と指揮画面の上限を共有する', async () => {
+  const data = input({
+    agents: [
+      agent('root', { paneKey: 'parent', state: fact('done') }),
+      ...Array.from({ length: 10 }, (_, i) =>
+        agent(`worker-${i}`, { parentPaneKey: fact('parent'), workingMode: fact('monitoring') }),
+      ),
+    ],
+  }).state;
+  await withApp(
+    {
+      runs: {
+        noteViewer() {
+          assert.fail();
+        },
+        snapshot: async () => data,
+        cachedWithExtras: () => ({ state: data, extras: orchestration({}).extras, generation: 1 }),
+      },
+    },
+    async (send) => {
+      const { items } = (await send('/api/monitor')).json<{
+        items: {
+          status: string;
+          group: string;
+          more: number;
+          working: number;
+          team: { status: string; depth: number }[];
+        }[];
+      }>();
+      assert.equal(items.length, 1);
+      const root = items[0];
+      assert.ok(root);
+      assert.equal(root.status, 'done');
+      assert.equal(root.group, 'working');
+      assert.equal(root.working, 10);
+      assert.equal(root.team.length, 8);
+      assert.equal(root.more, 2);
+      assert.ok(root.team.every((n) => n.status === 'monitoring' && n.depth === 1));
+    },
+  );
+});

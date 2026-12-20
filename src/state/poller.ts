@@ -254,6 +254,11 @@ export class StatePoller {
   /** snapshot() と同じ文書に、頂点の一覧のための内部の値と読みの世代を添える。`/api/state` は使わない。 */
   async snapshotWithExtras(): Promise<StateWithExtras> {
     await this.snapshot();
+    return this.cachedWithExtras();
+  }
+
+  /** 監視画面用。初回の取得も閲覧者の登録も行わない。 */
+  cachedWithExtras(): StateWithExtras {
     const state = this.snapshotSync();
     return {
       state,
