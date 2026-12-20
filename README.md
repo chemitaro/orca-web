@@ -39,7 +39,9 @@ npm run service:uninstall              # 外して定義を消す（ログと項
 ```
 
 - 定義：`~/Library/LaunchAgents/io.github.chemitaro.orca-web.plist`
-- ログ：`~/Library/Logs/orca-web/service.log`（起動、待ち受けの変化、設定の誤りだけを書く。要求の中身やトークンは書かない）
+- ログ：`~/Library/Logs/orca-web/service.log`（起動、待ち受けの変化、設定の誤り、イベントループ停止の診断などを記録。要求の中身やトークンは書かない）
+- メインスレッドのカウンターが 1 秒ごとの確認で 30 回連続して変わらないと、監視スレッドが `event-loop-stall`、UTC 時刻、PID、連続回数、最後に通った処理名（`last`）を標準エラーに書き、プロセスを強制終了します。常駐時は既存の launchd の KeepAlive が起動し直します。手動起動時は自動で戻りません。
+  - `last` は最後の観測点で、停止箇所の確定には使えません。監視側も止まると検出できません。終了時に処理中だった送信は、再送する前に送信記録と宛先を確認してください。
 - 項目の選択の設定：`~/Library/Application Support/orca-web/settings.json`
 - `install` は、同じポートの別のプロセスの答えを成功と見なさない（`/api/health` の `pid` と launchd のサービスの pid を照らす）。答えないときはログの置き場を示して失敗する。
 - node の版を替えた（nodenv などで古い版を消した）とき、Tailscale の IP が変わったとき、リポジトリを動かしたときは、`npm run service:install` で入れ直す。

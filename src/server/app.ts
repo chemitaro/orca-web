@@ -25,6 +25,7 @@ import { buildWorktreeSummary } from '../summary/build.ts';
 import { FirstSeenStartTimes } from '../summary/started.ts';
 import type { HubErrorCode, TranscriptEvent, TranscriptHub } from '../transcript/hub.ts';
 import { buildDocument, decodeBefore, normalizePage } from '../transcript/normalize.ts';
+import { noteActivity } from '../watchdog.ts';
 import { checkHost, checkSameOriginWrite, checkToken, type GuardResult, TokenStore } from './guard.ts';
 import type { ListenerStatus } from './listen.ts';
 
@@ -226,6 +227,7 @@ function baseHeaders(extra: Headers = {}): Headers {
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown, extra: Headers = {}): void {
+  noteActivity('json');
   const payload = JSON.stringify(body);
   res.writeHead(
     status,
@@ -815,6 +817,7 @@ export function createAppHandler(options: AppOptions = {}): (req: IncomingMessag
           }
           options.runs.noteViewer();
           const { state, bundles } = await runsRead(options.runs);
+          noteActivity('runs');
           const document = buildRunTree(state, id, bundles);
           if (document === null) sendError(res, 404, 'not_found');
           else sendJson(res, 200, document);
@@ -830,6 +833,7 @@ export function createAppHandler(options: AppOptions = {}): (req: IncomingMessag
           }
           options.runs.noteViewer();
           const { state, bundles } = await runsRead(options.runs);
+          noteActivity('runs');
           sendJson(res, 200, buildRunList(state, project, bundles));
         } else if (pathname === '/api/apexes') {
           const project = url.searchParams.get('project');
@@ -846,6 +850,7 @@ export function createAppHandler(options: AppOptions = {}): (req: IncomingMessag
           if (options.runs.snapshotWithExtras) {
             const { state, extras, generation } = await options.runs.snapshotWithExtras();
             bundleOwners.sweep(state, extras, generation, now);
+            noteActivity('apex');
             sendJson(res, 200, buildApexList({ state, now, project, extras, owners: bundleOwners, memo: verdictMemo }));
           } else {
             sendJson(res, 200, buildApexList({ state: await options.runs.snapshot(), now, project }));

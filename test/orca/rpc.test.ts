@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { inspect } from 'node:util';
 import { ReplayRpcServer, type RpcExchange } from '../../src/orca/replay/rpc-server.ts';
-import { ReadOnlyRpc, UnixSocketRpc } from '../../src/orca/rpc.ts';
+import { ReadOnlyRpc, ResponseDecoder, UnixSocketRpc } from '../../src/orca/rpc.ts';
 import { RuntimeEndpoint, RuntimeLocator } from '../../src/orca/runtime.ts';
 
 const TOKEN = 'secret-token-0123456789abcdef';
@@ -334,5 +334,15 @@ test('UnixSocketRpc は options の封筒を Unix の要求の最上位まで届
     assert.equal((received as Record<string, unknown> | null)?.orchestrationRequestId, operationId);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('分割された UTF-8 行は改行と同時に届いた末尾も含めて上限を判定する', () => {
+  const line = JSON.stringify({ id: 'a', ok: true, result: 'あ'.repeat(4096) });
+  for (const extra of [0, 1]) {
+    const decoder = new ResponseDecoder('a', 'test', Buffer.byteLength(line) - extra);
+    for (const char of line.slice(0, -1)) assert.equal(decoder.feed(char), null);
+    const result = decoder.feed('}\n');
+    assert.equal(result?.ok ? result.result : result?.kind, extra ? 'oversized' : 'あ'.repeat(4096));
   }
 });
