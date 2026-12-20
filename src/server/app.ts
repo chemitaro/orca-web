@@ -9,6 +9,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from 'node:path';
 import { buildApexList } from '../apex/build.ts';
 import { ApexVerdictMemo } from '../apex/memo.ts';
+import { monitorSnapshot } from '../apex/monitor.ts';
 import { BundleOwners } from '../apex/owners.ts';
 import { buildInbox } from '../inbox/classify.ts';
 import type { InboxInputs } from '../inbox/model.ts';
@@ -34,6 +35,7 @@ export interface StateSource {
   snapshot(): Promise<StateDocument>;
   /** 頂点の一覧のための、同じ読みの内部の値と読みの世代。なければ頂点の一覧は生きた辺だけで結ぶ。 */
   snapshotWithExtras?(): Promise<StateWithExtras>;
+  cachedWithExtras?(): StateWithExtras;
 }
 
 export interface AppOptions {
@@ -786,6 +788,7 @@ export function createAppHandler(options: AppOptions = {}): (req: IncomingMessag
         TRANSCRIPT_ROUTES.has(pathname) ||
         pathname === '/api/inbox' ||
         pathname === '/api/runs' ||
+        pathname === '/api/monitor' ||
         pathname === '/api/apexes' ||
         runTreeRoute !== null
       ) {
@@ -835,6 +838,17 @@ export function createAppHandler(options: AppOptions = {}): (req: IncomingMessag
           const { state, bundles } = await runsRead(options.runs);
           noteActivity('runs');
           sendJson(res, 200, buildRunList(state, project, bundles));
+        } else if (pathname === '/api/monitor') {
+          const snapshot = options.runs?.cachedWithExtras?.();
+          if (!snapshot) {
+            sendError(res, 503, 'monitor_unavailable');
+            return;
+          }
+          const { state, extras, generation } = snapshot;
+          const now = Date.now();
+          bundleOwners.sweep(state, extras, generation, now);
+          const doc = buildApexList({ state, extras, now, project: null, owners: bundleOwners, memo: verdictMemo });
+          sendJson(res, 200, await monitorSnapshot(doc, state, now));
         } else if (pathname === '/api/apexes') {
           const project = url.searchParams.get('project');
           if (project !== null && project.length > 512) {

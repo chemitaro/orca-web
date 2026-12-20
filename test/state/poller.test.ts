@@ -894,3 +894,17 @@ test('fast の周回で ps だけ失敗しても、tabs は新しい値、ps は
   assert.equal(doc.sources.worktreePs.stale, true);
   assert.equal(doc.connection.state, 'connected');
 });
+
+test('監視用の同期読みは初回の取得を開始せず、待機中の周期を縮めない', async () => {
+  const reader = new CountingReader(await staticReader());
+  const clock = new Clock();
+  const p = poller(reader, clock);
+  assert.equal(p.cachedWithExtras().state.stale, true);
+  assert.equal(reader.calls.length, 0);
+  await p.tick();
+  const count = reader.calls.length;
+  clock.advance(10);
+  p.cachedWithExtras();
+  await p.tick();
+  assert.equal(reader.calls.length, count);
+});
