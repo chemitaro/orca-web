@@ -36,12 +36,15 @@ export async function monitorSnapshot(doc: ApexListDocument, state: StateDocumen
         if (!n) throw new Error('missing team node');
         return {
           id: n.agentId,
+          key: n.key,
+          bot: n.botName ?? null,
           vendor: n.agentId ? agents.get(n.agentId)?.agentType.value : null,
           status: mark(n.agentId, n.status),
           name: n.title,
           depth: n.depth,
           dim,
           model: n.model?.model ?? null,
+          effort: n.model?.effort ?? null,
           since: n.agentId ? n.stateStartedAt : n.createdAt,
         };
       });
@@ -56,7 +59,11 @@ export async function monitorSnapshot(doc: ApexListDocument, state: StateDocumen
           working: item.counts.working,
           total: item.counts.total,
           model: item.model.model,
-          since: item.lastActivityAt,
+          effort: item.model.effort,
+          issue: item.issue,
+          bot: item.bot?.name ?? null,
+          memberIds: item.members.map((m) => m.id),
+          since: item.stateStartedAt,
           team,
           more: row.live?.more ?? 0,
         },

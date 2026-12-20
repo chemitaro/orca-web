@@ -387,7 +387,11 @@ test('監視用は同一オリジンの GET で取得済みの世代だけを使
 test('監視用は完了した頂点でも配下が稼働中なら残し、監視中の印と指揮画面の上限を共有する', async () => {
   const data = input({
     agents: [
-      agent('root', { paneKey: 'parent', state: fact('done') }),
+      agent('root', {
+        paneKey: 'parent',
+        state: fact('done'),
+        modelDisplay: { model: 'raw-model', effort: 'raw-effort', fast: null, basis: 'current' },
+      }),
       ...Array.from({ length: 10 }, (_, i) =>
         agent(`worker-${i}`, { parentPaneKey: fact('parent'), workingMode: fact('monitoring') }),
       ),
@@ -410,7 +414,10 @@ test('監視用は完了した頂点でも配下が稼働中なら残し、監�
           group: string;
           more: number;
           working: number;
-          team: { status: string; depth: number }[];
+          model: string;
+          effort: string;
+          memberIds: string[];
+          team: { status: string; depth: number; effort: string | null }[];
         }[];
       }>();
       assert.equal(items.length, 1);
@@ -420,6 +427,10 @@ test('監視用は完了した頂点でも配下が稼働中なら残し、監�
       assert.equal(root.group, 'working');
       assert.equal(root.working, 10);
       assert.equal(root.team.length, 8);
+      assert.equal(root.model, 'raw-model');
+      assert.equal(root.effort, 'raw-effort');
+      assert.equal(root.memberIds.length, 10);
+      assert.equal(root.team[0]?.effort, null);
       assert.equal(root.more, 2);
       assert.ok(root.team.every((n) => n.status === 'monitoring' && n.depth === 1));
     },
