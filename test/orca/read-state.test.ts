@@ -71,6 +71,7 @@ test('read-state は取得元ごとの記録を返し、本文や transcript の
     workingMode: null,
     stateStartedAt: ms(20),
     taskTitle: 'text-3',
+    conversationName: 'text-4',
     activity: null,
   });
   assert.deepEqual(ps.data[0]?.linkedPR, {

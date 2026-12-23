@@ -97,10 +97,11 @@ export function buildLiveTeam(team, { now, limit = LIVE_TEAM_LIMIT, members = []
         status,
         statusLabel: LIVE_STATUS_LABELS[status],
         title: titleOf(node.title),
+        subtitle: node.subtitle ? titleOf(node.subtitle) : null,
         // モデル・推論レベル（team の節の model。Orca の値のまま。iss-00114）。
         model: node.model ?? null,
-        // Bot の小札（iss-00124 D-04）。名前のない節は null。
-        bot: botTagOf(node.botName),
+        // Bot の小札（iss-00124 D-04）。名前のない節と、行の名前と同じときは null。
+        bot: botTagOf(node.botName, [node.title, node.subtitle]),
         elapsed: formatElapsed(startOf(node), now, { clampFuture: true }),
         dim: !LIVE.has(status) && !urgent(node),
         marks: marksOf.get(node),

@@ -81,6 +81,8 @@ export interface OrcaPsAgent {
   workingMode: string | null;
   stateStartedAt: number | null;
   taskTitle: string | null;
+  /** `agents[].conversationName`（Orca の表示名。Bot の会話では Bot の名前、ほかは会話の題名）。古い Orca にはない。 */
+  conversationName?: string | null;
   /** `agents[].activity` の判定（Orca の Activity のエージェントごとの未読）。頂点の一覧のベルだけが使い、状態の文書には出さない。 */
   activity: OrcaPsActivity | null;
 }
@@ -361,6 +363,7 @@ function pickPsWorktree(r: Rec): OrcaPsWorktree | null {
       workingMode: str(a.workingMode),
       stateStartedAt: num(a.stateStartedAt),
       taskTitle: str(a.taskTitle),
+      conversationName: str(a.conversationName),
       activity: pickPsActivity(a.activity),
     })),
     botFacts: {

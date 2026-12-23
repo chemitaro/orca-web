@@ -84,6 +84,7 @@ test('エージェントのいる worktree の小さな要約を順に返す', (
         agents: [
           {
             id: 'a /?',
+            name: '仮のエージェント',
             mark: 'blocked',
             workingMode: null,
             agentType: 'codex',
@@ -96,6 +97,7 @@ test('エージェントのいる worktree の小さな要約を順に返す', (
           },
           {
             id: 'waiting',
+            name: '仮のエージェント',
             mark: 'waiting',
             workingMode: null,
             agentType: 'codex',
@@ -108,6 +110,7 @@ test('エージェントのいる worktree の小さな要約を順に返す', (
           },
           {
             id: 'working',
+            name: '仮のエージェント',
             mark: 'working',
             workingMode: null,
             agentType: 'codex',
@@ -120,6 +123,7 @@ test('エージェントのいる worktree の小さな要約を順に返す', (
           },
           {
             id: 'z',
+            name: '仮のエージェント',
             mark: 'done',
             workingMode: null,
             agentType: 'codex',
@@ -143,6 +147,7 @@ test('エージェントのいる worktree の小さな要約を順に返す', (
         agents: [
           {
             id: 'sleep',
+            name: '仮のエージェント',
             mark: 'sleeping',
             workingMode: null,
             agentType: 'codex',
@@ -166,6 +171,7 @@ test('エージェントのいる worktree の小さな要約を順に返す', (
         agents: [
           {
             id: 'lost',
+            name: '仮のエージェント',
             mark: 'unknown',
             workingMode: null,
             agentType: null,

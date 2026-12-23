@@ -1,6 +1,6 @@
 // 印の組み立て（純粋な関数）。GET /api/worktrees/summary（orca-web.worktree-summary/v1）の worktree の1つから、
 // エージェントごとの小さな印の形を作る。DOM、時計、fetch に触らない。
-// 要約の項目は信頼しないデータ。決めた項目だけを拾い、題名や本文は返さない。
+// 要約の項目は信頼しないデータ。決めた項目だけを拾い、本文は返さない。名前（name・subtitle）は印の title と読み上げにだけ使う。
 import { AGENT_ICONS, iconKey, STATE_ICONS } from './agent-marks-icons.js';
 import { describeElapsed, formatElapsed } from './elapsed.js';
 
@@ -23,6 +23,19 @@ const DETAIL_PREFIX = '/embed/agent?id=';
 const TYPE_LABEL_MAX = 40;
 
 const str = (value) => (typeof value === 'string' && value !== '' ? value : null);
+
+/**
+ * 名前を1つの文字にする：主な名前と、違うときだけ会話の題名を括弧で添える（「Alpha（Home）」）。名前がなければ null。
+ * 文章・title・読み上げに使う。行に描くときは apexes-dom.js の fillName（幅が足りなければ会話の題名から切る）。
+ * @param {unknown} name
+ * @param {unknown} [subtitle]
+ * @returns {string | null}
+ */
+export function nameText(name, subtitle) {
+  const main = str(name);
+  const sub = str(subtitle);
+  return main !== null && sub !== null && sub !== main ? `${main}（${sub}）` : main;
+}
 
 const trimSlash = (path) => path.replace(/\/+$/, '');
 
@@ -77,6 +90,7 @@ function markView(agent, now) {
   const parts = [typeLabel, stateLabel, elapsedText(agent?.elapsedBasis, spoken)].filter((p) => p !== null);
   return {
     id: str(agent?.id),
+    name: nameText(agent?.name, agent?.subtitle),
     mark,
     workingMode,
     icon,
@@ -148,7 +162,7 @@ export function orderAgents(agents) {
 }
 
 /**
- * @typedef {{ id: string | null, mark: string, workingMode: 'monitoring' | null, icon: 'claude' | 'codex' | 'antigravity' | 'gemini' | 'other' | 'none', typeLabel: string,
+ * @typedef {{ id: string | null, name: string | null, mark: string, workingMode: 'monitoring' | null, icon: 'claude' | 'codex' | 'antigravity' | 'gemini' | 'other' | 'none', typeLabel: string,
  *   elapsed: string | null, label: string, detail: string | null }} MarkView
  */
 

@@ -253,6 +253,7 @@ test('buildMarks：決めた項目だけを持つ印にする', () => {
   assert.deepEqual(marks, [
     {
       id: 'a1',
+      name: null,
       mark: 'working',
       workingMode: null,
       icon: 'claude',
@@ -294,6 +295,7 @@ test('buildMarks：種類、知らない状態、起点ごとの経過の文、d
   const byId = Object.fromEntries(buildMarks(wt, { now: NOW, max: 10 }).marks.map((m) => [m.id, m]));
   assert.deepEqual(byId.s, {
     id: 's',
+    name: null,
     mark: 'sleeping',
     workingMode: null,
     icon: 'codex',
@@ -541,6 +543,7 @@ test('T-22：monitoring は mark working・workingMode monitoring、状態の言
   const byId = Object.fromEntries(buildMarks(wt, { now: NOW, max: 10 }).marks.map((m) => [m.id, m]));
   assert.deepEqual(byId.m, {
     id: 'm',
+    name: null,
     mark: 'working',
     workingMode: 'monitoring',
     icon: 'claude',

@@ -63,6 +63,7 @@ export function agent(id = 'agent-a', patch: Partial<AgentState> = {}): AgentSta
     sessionStartedAt: fact(null),
     lastOutputAt: fact(null),
     title: fact('仮のエージェント'),
+    conversationTitle: fact(null),
     parentPaneKey: fact(null),
     terminal: fact('attached'),
     worker: null,

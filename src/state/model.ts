@@ -137,7 +137,10 @@ export interface AgentState {
   /** Orca が観測したセッションの始まり（端末のタブだけ）。並びのため。 */
   sessionStartedAt: Fact<string>;
   lastOutputAt: Fact<string>;
+  /** 主な名前：作業の題名、Orca の表示名、タブの題名の順（normalize.ts の nameFacts）。 */
   title: Fact<string>;
+  /** 会話（タブ）の題名。title と違うときだけ、画面で小さい字に出す（agent-name.ts の subtitleOf）。 */
+  conversationTitle: Fact<string>;
   parentPaneKey: Fact<string>;
   terminal: Fact<string>;
   worker: WorkerLink | null;

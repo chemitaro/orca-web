@@ -81,8 +81,10 @@ function markElement(doc, view, onSelect) {
   }
   const monitoring = view.workingMode === 'monitoring';
   node.className = `orca-mark orca-mark--${view.mark}${monitoring ? ' orca-mark--monitoring' : ''}`;
-  node.setAttribute('aria-label', view.label);
-  node.setAttribute('title', view.label);
+  // 名前があれば先に置く。view.label（種類・状態・経過）には混ぜない（名前を別に描く画面で重ならないように）。
+  const label = view.name === null ? view.label : `${view.name}、${view.label}`;
+  node.setAttribute('aria-label', label);
+  node.setAttribute('title', label);
   if (view.id !== null) node.setAttribute('data-agent-id', view.id);
   // 並び：種類のロゴ、状態の印、経過の順。重ねない。
   const icon = span(doc, 'orca-mark-icon');

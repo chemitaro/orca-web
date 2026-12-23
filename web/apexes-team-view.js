@@ -5,6 +5,7 @@
 import { attentionFor, memberAttention } from './apexes-attention-view.js';
 import { botTagOf } from './apexes-bot-view.js';
 import { detailHref } from './apexes-view.js';
+import { nameText } from './embed/agent-marks-view.js';
 import { formatElapsed } from './embed/elapsed.js';
 
 /** 失敗をいつも出す新しさ。completedAt（なければ createdAt）から測る。 */
@@ -62,10 +63,11 @@ function nodeRow(node, now, attention) {
     status,
     statusLabel: TEAM_STATUS_LABELS[status],
     title: typeof node.title === 'string' && node.title !== '' ? node.title : '題名なし',
+    subtitle: node.subtitle ?? null,
     // モデル・推論レベル（team の節の model。Orca の値のまま。iss-00114）。
     model: node.model ?? null,
-    // Bot の小札（iss-00124 D-04）。名前のない節は null。
-    bot: botTagOf(node.botName),
+    // Bot の小札（iss-00124 D-04）。名前のない節と、行の名前と同じときは null。
+    bot: botTagOf(node.botName, [node.title, node.subtitle]),
     elapsed: formatElapsed(from, now, { clampFuture: true }),
     href: agent ? detailHref(node.agentId) : null,
     marks: attentionFor(node, attention),
@@ -136,7 +138,7 @@ export function buildTeamBand(item, now) {
     })
     .map(({ node }) => {
       const status = statusOf(node.status);
-      const title = typeof node.title === 'string' && node.title !== '' ? node.title : '題名なし';
+      const title = nameText(node.title, node.subtitle) ?? '題名なし';
       return { target: String(node.key), status, label: `${title}（${TEAM_STATUS_LABELS[status]}）` };
     });
   return { summary: summaryOf(team), rows: walk(null, 1), history };

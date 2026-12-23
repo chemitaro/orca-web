@@ -53,6 +53,8 @@ export interface ApexMember {
   mark: AgentMark;
   agentType: string | null;
   title: string | null;
+  /** 会話の題名。title と違うときだけある。 */
+  subtitle?: string;
   worktreeId: string;
   stateStartedAt: string | null;
   /** そのエージェントの表示用のモデル・推論レベル（iss-00114。Orca の値のまま）。 */
@@ -74,6 +76,8 @@ export interface ApexTeamNode {
   depth: number;
   /** task の題名か、エージェントの題名（200 字まで）。 */
   title: string | null;
+  /** 会話の題名。title と違うときだけある。 */
+  subtitle?: string;
   status: ApexTeamStatus;
   createdAt: string | null;
   /** task の completedAt。エージェントだけの節は null。 */
@@ -96,6 +100,8 @@ export type ApexBot = { kind: 'chat'; name: string; specialty: string | null } |
 export interface ApexWaitingMember {
   id: string;
   title: string | null;
+  /** 会話の題名。title と違うときだけある。 */
+  subtitle?: string;
   mark: AgentMark;
 }
 
@@ -132,6 +138,8 @@ export interface ApexItem {
   model: ModelDisplay;
   /** エージェントの題名、なければ worktree の名前。 */
   title: string | null;
+  /** 会話の題名。title と違うときだけある。 */
+  subtitle?: string;
   worktreeId: string;
   worktreeName: string | null;
   project: ApexProject | null;
@@ -168,6 +176,8 @@ export interface UnlinkedAgentItem {
   /** 表示用のモデル・推論レベル（iss-00114。Orca の値のまま）。 */
   model: ModelDisplay;
   title: string | null;
+  /** 会話の題名。title と違うときだけある。 */
+  subtitle?: string;
   worktreeId: string;
   project: ApexProject | null;
   issue: string | null;

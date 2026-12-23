@@ -183,9 +183,12 @@ function baseRow(item) {
     showModel: true,
     mark,
     markLabel: MARK_LABELS[mark],
-    // Bot の Chat は「名前 · 題名」（iss-00124 D-04。表示用だけ。API の題名・通知は変えない）。
-    title: bot?.kind === 'chat' ? `${bot.name} · ${title}` : title,
+    // 名前は API が決めた1つの順（Orca の表示名を含む）。会話の題名は違うときだけ小さく添える。
+    title,
+    subtitle: str(item.subtitle),
     bot,
+    // 行の名前と同じ Bot の名前は札に重ねない（役割は残す）。
+    botNamed: ![title, item.subtitle].includes(bot?.name ?? null),
     project: str(item.project?.name),
     issue: str(item.issue),
     href: detailHref(item.id),
@@ -272,7 +275,9 @@ function bundleRow(item) {
     mark,
     markLabel: MARK_LABELS[mark],
     title: str(item.objective) ?? `Run ${runId}`,
+    subtitle: null,
     bot: null,
+    botNamed: false,
     project: null,
     issue: null,
     href: `${RUN_PREFIX}${encodeURIComponent(runId)}`,
@@ -456,6 +461,7 @@ export function buildPane(doc, selection, { now, remembered }) {
     header: {
       id: selection.id,
       title: row?.title ?? (missing ? '題名なし' : '読み込み中…'),
+      subtitle: row?.subtitle ?? null,
       mark: row?.mark ?? 'unknown',
       markLabel: row?.markLabel ?? MARK_LABELS.unknown,
       monitoring: row?.monitoring ?? false,

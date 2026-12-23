@@ -1,5 +1,6 @@
 // 木の行と Run の一覧の行を DOM の要素にする。文字はすべて textContent で入れ、HTML として解かない（innerHTML を使わない）。
 // リンクの href は runs-view.js が組んだ /runs/<id> と、決めた形の /embed/agent?id=… だけ。
+import { fillName } from './apexes-dom.js';
 import { stateIcon } from './embed/agent-marks.js';
 
 function make(doc, tag, text, className) {
@@ -42,7 +43,7 @@ export function renderTreeRow(doc, row) {
   if (row.orphan) head.append(make(doc, 'span', row.orphan, 'orphan'));
   li.append(head);
 
-  li.append(make(doc, 'p', row.title, 'title'));
+  li.append(fillName(doc, make(doc, 'p', null, 'title'), row.title, row.subtitle));
 
   const facts = make(doc, 'div', null, 'facts');
   facts.append(

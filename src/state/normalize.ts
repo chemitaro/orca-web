@@ -342,6 +342,36 @@ export function normalizeState(input: NormalizeInput): StateDocument {
     return time([[t.lastOutputAt, 'terminals', field]]);
   };
 
+  /**
+   * エージェントの名前（title）と会話の題名（conversationTitle）。名前を決めるのはここだけで、どの種類の行も同じ順：
+   * 作業の題名、Orca の表示名（conversationName）、タブの独自の題名、タブの題名。Bot や決まった言葉で分けない。
+   */
+  const nameFacts = (
+    ps: OrcaPsAgent | undefined,
+    tab: OrcaTab | null,
+  ): Pick<AgentState, 'title' | 'conversationTitle'> => {
+    const conversation = tab
+      ? ([
+          [clipTitle(tab.customTitle), 'tabs', 'customTitle'],
+          [clipTitle(tab.title), 'tabs', 'title'],
+        ] as const)
+      : [];
+    const task = tab?.agentStatus?.orchestration?.taskTitle ?? null;
+    return {
+      title: first([
+        ...(tab ? ([[clipTitle(task), 'tabs', 'agentStatus.orchestration.taskTitle']] as const) : []),
+        ...(ps
+          ? ([
+              [clipTitle(ps.taskTitle), 'worktreePs', 'agents.taskTitle'],
+              [clipTitle(ps.conversationName ?? null), 'worktreePs', 'agents.conversationName'],
+            ] as const)
+          : []),
+        ...conversation,
+      ]),
+      conversationTitle: tab ? first([...conversation]) : missingFact(null, null, 'no-source'),
+    };
+  };
+
   const terminalTab = (worktreeId: string, tab: OrcaTab): AgentState | null => {
     const { paneKey, id } = terminalTabIdentity(tab);
     const ps = paneKey ? psByPane.get(paneKey)?.agent : undefined;
@@ -414,12 +444,7 @@ export function normalizeState(input: NormalizeInput): StateDocument {
         [as?.historyStartedAt, 'tabs', 'agentStatus.stateHistory.startedAt'],
       ]),
       lastOutputAt: lastOutput(tab.terminal),
-      title: first([
-        [clipTitle(o?.taskTitle ?? null), 'tabs', 'agentStatus.orchestration.taskTitle'],
-        [clipTitle(ps?.taskTitle ?? null), 'worktreePs', 'agents.taskTitle'],
-        [clipTitle(tab.customTitle), 'tabs', 'customTitle'],
-        [clipTitle(tab.title), 'tabs', 'title'],
-      ]),
+      ...nameFacts(ps, tab),
       parentPaneKey: first([
         [o?.parentPaneKey, 'tabs', 'agentStatus.orchestration.parentPaneKey'],
         [ps?.parentPaneKey, 'worktreePs', 'agents.parentPaneKey'],
@@ -522,11 +547,7 @@ export function normalizeState(input: NormalizeInput): StateDocument {
       ]),
       sessionStartedAt: missingFact(null, null, 'no-source'),
       lastOutputAt: missingFact(null, null, 'no-source'),
-      title: first([
-        [clipTitle(tab.customTitle), 'tabs', 'customTitle'],
-        [clipTitle(tab.title), 'tabs', 'title'],
-        ...(ps ? [[clipTitle(ps.taskTitle), 'worktreePs', 'agents.taskTitle'] as const] : []),
-      ]),
+      ...nameFacts(ps, tab),
       parentPaneKey: ps
         ? first([[ps.parentPaneKey, 'worktreePs', 'agents.parentPaneKey']])
         : missingFact(null, null, 'no-source'),
@@ -573,7 +594,7 @@ export function normalizeState(input: NormalizeInput): StateDocument {
       stateStartedAt: time([[ps.stateStartedAt, 'worktreePs', 'agents.stateStartedAt']]),
       sessionStartedAt: missingFact(null, null, 'no-source'),
       lastOutputAt: missingFact('terminals', 'lastOutputAt', 'not-linked'),
-      title: first([[clipTitle(ps.taskTitle), 'worktreePs', 'agents.taskTitle']]),
+      ...nameFacts(ps, null),
       parentPaneKey: first([[ps.parentPaneKey, 'worktreePs', 'agents.parentPaneKey']]),
       terminal: missingFact('tabs', 'status', tabsReason ?? 'not-linked'),
       worker: null,

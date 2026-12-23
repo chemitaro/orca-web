@@ -127,6 +127,7 @@ function nodeRow(node, depth, now, coordinatorResolvedBy) {
     coordinatorNote: depth === 0 && coordinatorResolvedBy === 'latest-task' ? '最近の依頼から決めた統括' : null,
     issue: text(node.issue),
     title: text(node.title),
+    subtitle: node.subtitle ?? null,
     agentType: text(node.agentType),
     model: text(node.model),
     effort: text(node.effort),

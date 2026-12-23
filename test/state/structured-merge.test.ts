@@ -215,7 +215,7 @@ test('取得元が欠けたときは今のまま：tabs の失敗は untabbed、
   assert.equal(noPs.agents[0]?.paneKey, null);
 });
 
-test('値はタブを先に使い、タブにないときだけ ps の行で補う', () => {
+test('値はタブを先に使い、タブにないときだけ ps の行で補う。名前だけは作業の題名が先', () => {
   const withTab = normalize(
     [{ worktreeId: 'wt-a', tabs: [chat('t', { chatWorkingMode: null })] }],
     [psWorktree('wt-a', [psAgent(PANE_A)])],
@@ -225,7 +225,7 @@ test('値はタブを先に使い、タブにないときだけ ps の行で補�
   assert.equal(withTab?.workingMode.value, null);
   assert.equal(withTab?.workingMode.source, 'tabs');
   assert.equal(withTab?.stateStartedAt.value, new Date(T(10)).toISOString());
-  assert.equal(withTab?.title.value, 'タブの題名');
+  assert.deepEqual([withTab?.title.value, withTab?.conversationTitle.value], ['ps の題名', 'タブの題名']);
   assert.equal(withTab?.agentType.source, 'tabs');
 
   const fromPs = normalize(
@@ -292,4 +292,31 @@ test('読み取りは構造化 Chat のタブの sessionId を拾い、状態の
   assert.equal(chatTab?.sessionId, 'uuid-81');
   const doc = normalize(tabs.data, []);
   assert.doesNotMatch(JSON.stringify(doc), /uuid-81/);
+});
+
+const nameOf = (tab: Partial<OrcaTab>, ps: Partial<OrcaPsAgent> | null) => {
+  const doc = normalize(
+    [{ worktreeId: 'wt-a', tabs: [chat('t', tab)] }],
+    [psWorktree('wt-a', ps === null ? [] : [psAgent(PANE_A, { taskTitle: null, ...ps })])],
+  );
+  return [doc.agents[0]?.title.value, doc.agents[0]?.conversationTitle.value];
+};
+
+test('名前は作業の題名、Orca の表示名、独自の題名、タブの題名の順で、次の読みの改名がそのまま出る', () => {
+  // Bot の本拠と、同じ Bot の別の会話。
+  assert.deepEqual(nameOf({ title: 'Home' }, { conversationName: 'Alpha' }), ['Alpha', 'Home']);
+  assert.deepEqual(nameOf({ title: '別の会話' }, { conversationName: 'Alpha' }), ['Alpha', '別の会話']);
+  // 作業の題名のある担当。
+  assert.deepEqual(nameOf({}, { taskTitle: '仮の作業', conversationName: 'Alpha' }), ['仮の作業', 'タブの題名']);
+  // 人が付けた題名は、表示名がそれと同じなら主な名前、違っても会話の題名に残る。
+  const custom = { customTitle: '人の題名' };
+  assert.deepEqual(nameOf(custom, { conversationName: '人の題名' }), ['人の題名', '人の題名']);
+  assert.deepEqual(nameOf(custom, { conversationName: 'Alpha' }), ['Alpha', '人の題名']);
+  // 表示名がない（古い Orca、空、ps にいない）ときは今までの題名。
+  assert.deepEqual(nameOf({ title: 'Home' }, {}), ['Home', 'Home']);
+  assert.deepEqual(nameOf({ title: 'Home' }, { conversationName: null }), ['Home', 'Home']);
+  assert.deepEqual(nameOf({ title: 'Home' }, null), ['Home', 'Home']);
+  assert.deepEqual(nameOf({ title: null }, null), [null, null]);
+  // 覚えないので、次の読みの名前がそのまま出る。
+  assert.deepEqual(nameOf({ title: 'Home' }, { conversationName: 'Bravo' }), ['Bravo', 'Home']);
 });

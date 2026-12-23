@@ -134,6 +134,7 @@ test('T-06：要約の道だけが内部の値で親を付け替え、内部の�
         'elapsedFrom',
         'id',
         'mark',
+        'name',
         'parent',
         'since',
         'startedAt',
