@@ -8,6 +8,7 @@
 // 新着の点（iss-00120 D-04）：行の unseen（頂点自身の Orca の未読）のときだけ題名の前に描く。閲覧では消さない。
 import { frameSrc, SWITCH_CONFIRM_TEXT, UNSEEN_LABEL } from './apexes-view.js';
 import { AGENT_ICONS, appIcon, stateIcon } from './embed/agent-marks.js';
+import { nameText } from './embed/agent-marks-view.js';
 import { modelChip } from './embed/model-chip.js';
 import { createOpenControl } from './embed/open-control.js';
 import { frameUnsettled } from './embed/unsettled.js';
@@ -17,6 +18,21 @@ function make(doc, tag, text, className) {
   const node = doc.createElement(tag);
   if (text !== undefined && text !== null) node.textContent = text;
   if (className) node.className = className;
+  return node;
+}
+
+/**
+ * 名前を描く。会話の題名（subtitle）があれば、主な名前と小さい字の2つに分け、title に全文を持つ。
+ * 幅が足りないときは小さい字から切れる（style.css の .has-sub）。
+ */
+export function fillName(doc, node, title, subtitle) {
+  if (!subtitle) {
+    node.textContent = title;
+    return node;
+  }
+  node.className = `${node.className} has-sub`;
+  node.title = nameText(title, subtitle) ?? '';
+  node.append(make(doc, 'span', title, 'name-main'), make(doc, 'span', subtitle, 'name-sub'));
   return node;
 }
 
@@ -58,11 +74,12 @@ export function attentionMarks(doc, marks) {
  * Bot の札（iss-00124 D-04）。「bot: 名前」と、あれば役割の先頭行。title に名前と役割の全文。文字は textContent だけ。
  * @param {any} doc
  * @param {{ kind: string, name: string, role: string | null, tip: string }} bot apexes-view.js の botView・botTagOf の結果
+ * @param {boolean} [named] 偽なら名前を出さず役割だけ（行の名前と同じとき）
  */
-export function botChip(doc, bot) {
+export function botChip(doc, bot, named = true) {
   const chip = make(doc, 'span', null, `bot-chip bot-chip--${bot.kind === 'chat' ? 'chat' : 'work'}`);
   chip.title = bot.tip;
-  chip.append(make(doc, 'span', `bot: ${bot.name}`, 'bot-name'));
+  if (named) chip.append(make(doc, 'span', `bot: ${bot.name}`, 'bot-name'));
   if (bot.role) chip.append(make(doc, 'span', bot.role, 'bot-role'));
   return chip;
 }
@@ -85,7 +102,7 @@ export function renderLiveTeam(doc, live) {
     );
     if (row.elapsed) line.append(make(doc, 'span', row.elapsed, 'apex-live-elapsed'));
     if (row.bot) line.append(botChip(doc, row.bot));
-    node.append(line, make(doc, 'span', row.title, 'apex-live-title'));
+    node.append(line, fillName(doc, make(doc, 'span', null, 'apex-live-title'), row.title, row.subtitle));
     box.append(node);
   }
   if (live.moreLabel) box.append(make(doc, 'span', live.moreLabel, 'apex-live-more'));
@@ -126,7 +143,7 @@ export function renderRow(doc, row, options = {}) {
     dot.title = UNSEEN_LABEL;
     head.append(dot);
   }
-  head.append(mark, make(doc, 'span', row.title, 'apex-title'));
+  head.append(mark, fillName(doc, make(doc, 'span', null, 'apex-title'), row.title, row.subtitle));
   a.append(head);
 
   const meta = make(doc, 'span', null, 'meta');
@@ -135,7 +152,7 @@ export function renderRow(doc, row, options = {}) {
   // Bot の Chat はプロジェクト不明の位置に Bot の札を出す。実在する project と仕事の行は project を残して札を添える（iss-00124）。
   if (!(row.bot?.kind === 'chat' && !row.project))
     meta.append(make(doc, 'span', row.project ?? 'プロジェクト不明', row.project ? 'project' : 'project missing'));
-  if (row.bot) meta.append(botChip(doc, row.bot));
+  if (row.bot && (row.botNamed || row.bot.role)) meta.append(botChip(doc, row.bot, row.botNamed));
   if (row.issue) meta.append(make(doc, 'span', row.issue, 'issue'));
   if (row.members) {
     const members = make(doc, 'span', `配下 ${row.members}`, 'members');
@@ -234,7 +251,7 @@ export function renderPaneHead(doc, header, { openRoot = null, extras = null } =
   const mark = make(doc, 'span', null, `apex-mark apex-mark--${header.mark}`);
   if (header.monitoring) mark.append(stateIcon(doc, 'monitoring', 'state-icon'));
   mark.append(make(doc, 'span', header.markLabel));
-  box.append(mark, make(doc, 'span', header.title, 'apex-title apex-pane-title'));
+  box.append(mark, fillName(doc, make(doc, 'span', null, 'apex-title apex-pane-title'), header.title, header.subtitle));
   if (header.missingLabel) box.append(make(doc, 'span', header.missingLabel, 'chip tag apex-missing'));
   if (extras) {
     const toggle = make(

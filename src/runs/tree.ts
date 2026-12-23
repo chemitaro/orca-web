@@ -1,4 +1,5 @@
 import { agentWorkingMode, findIssue } from '../inbox/classify.ts';
+import { subtitleOf } from '../state/agent-name.ts';
 import type { AgentState, StateDocument, WorkerState } from '../state/model.ts';
 import { coordinatorAgent, type RunBundleInput, runBundleApexes, workerAgent } from './links.ts';
 import {
@@ -35,12 +36,15 @@ function makeNode(
 ): RunNode {
   const worktree = state.worktrees.find((w) => w.id === worktreeId);
   const repo = state.repos.find((r) => r.id === worktree?.repoId);
+  // 統括の題名は Run の目的。作業者は作業の題名、なければエージェントの名前。
+  const name = worker ? (title ?? agent?.title.value ?? null) : title;
   return {
     id,
     role: worker ? 'worker' : 'coordinator',
     dispatchId: worker?.dispatchId ?? null,
     taskId: worker?.taskId ?? null,
-    title,
+    title: name,
+    ...(worker ? subtitleOf(name, agent) : {}),
     issue: findIssue(
       worker
         ? [worktree?.branch.value, worktree?.displayName.value, title]

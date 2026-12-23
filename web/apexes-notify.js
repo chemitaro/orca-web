@@ -4,6 +4,7 @@
 // 知っている集合 K に入れ、stale でない読みで2回続けて出なければ K から外す。候補は、今と1つ前の stale でない
 // 文書の両方で同じ同一性が対応が必要で、その間に stale の文書も読みの失敗も挟まず、K にないもの。
 import { REASON_LABELS } from './apexes-view.js';
+import { nameText } from './embed/agent-marks-view.js';
 
 const WARMUP_READS = 2;
 const FORGET_AFTER_MISSES = 2;
@@ -27,7 +28,7 @@ function needsOf(doc) {
     out.set(key, {
       id: String(item.id),
       key,
-      title: typeof item.title === 'string' && item.title !== '' ? item.title : FALLBACK_TITLE,
+      title: nameText(item.title, item.subtitle) ?? FALLBACK_TITLE,
       reasons: reasons.map((r) => REASON_LABELS[r] ?? String(r)),
     });
   }

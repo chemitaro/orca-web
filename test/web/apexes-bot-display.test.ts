@@ -125,28 +125,38 @@ test('botView は名前と役割の先頭行と全文を作り、空・壊れた
     assert.equal(botView(bad), null);
 });
 
-test('5 つの Home は5種類の「名前 · Home」、別の Chat も「名前 · 題名」、選んだ後の見出しも同じ', () => {
+test('5 つの Home は主な名前が Bot の名前で小さい字が Home、別の Chat も同じ規則、選んだ後の見出しも同じ', () => {
   const items = [
-    ...NAMES.map((name, i) => item(`c${i}`, { bot: chat(name) })),
-    item('other', { title: '別の Chat', bot: chat('Alpha') }),
+    ...NAMES.map((name, i) => item(`c${i}`, { title: name, subtitle: 'Home', bot: chat(name) })),
+    item('other', { title: 'Alpha', subtitle: '別の Chat', bot: chat('Alpha') }),
     item('untitled', { title: null, bot: chat('Bravo') }),
   ];
   const doc0 = apexDoc(items);
   const rows = rowsOf(buildApexesView(doc0, { now: NOW }));
-  const titles = rows.map((row) => row.title);
+  const names = rows.map((row) => [row.title, row.subtitle]);
   assert.deepEqual(
-    titles.slice(0, 5),
-    NAMES.map((n) => `${n} · Home`),
+    names.slice(0, 5),
+    NAMES.map((n) => [n, 'Home']),
   );
-  assert.ok(titles.includes('Alpha · 別の Chat'));
-  assert.ok(titles.includes('Bravo · 題名なし'));
+  assert.deepEqual(names.slice(5), [
+    ['Alpha', '別の Chat'],
+    ['題名なし', null],
+  ]);
   for (const [i, name] of NAMES.entries()) {
     const pane = buildPane(doc0, { id: `c${i}`, checked: true }, { now: NOW, remembered: null });
-    assert.equal(pane.header?.title, `${name} · Home`);
+    assert.deepEqual([pane.header?.title, pane.header?.subtitle], [name, 'Home']);
     // 開く先・API の題名は変えない。
     assert.deepEqual(pane.header?.open, openTargetOf(items[i]));
   }
-  assert.equal(items[0]?.title, 'Home');
+  // 同じ名前を1行に2回出さない。役割は札に残し、全文は札の title にある。
+  const els = renderRow(doc, rows[0]).all() as El[];
+  assert.ok(!els.some((el) => el.className === 'bot-name'));
+  assert.equal(els.find((el) => el.className === 'bot-role')?.textContent, '資料の整理 <b>tag</b>');
+  assert.equal(els.find((el) => el.className === 'name-main')?.textContent, 'Alpha');
+  assert.equal(els.find((el) => el.className === 'name-sub')?.textContent, 'Home');
+  // orca-web が表示名を読めないときは今までの題名のままで、札の名前も残す。
+  const [old] = rowsOf(buildApexesView(apexDoc([item('o', { bot: chat('Alpha') })]), { now: NOW }));
+  assert.deepEqual([old?.title, old?.subtitle, old?.botNamed], ['Home', null, true]);
 });
 
 test('行の meta はプロジェクト不明の位置に「bot: 名前」と役割の先頭行を出し、title に全文、HTML 風の文字は文字のまま', () => {
@@ -228,6 +238,7 @@ test('稼働の木とチームの帯の節に同じ形式の小札を出し、bo
     teamNode('d1', { botName: 'Alpha' }),
     teamNode('d2'),
     teamNode('d3', { botName: 'Bravo', status: 'done' }),
+    teamNode('d4', { botName: 'Echo', title: 'Echo', subtitle: 'Home' }),
   ];
   const live = buildLiveTeam(team, { now: NOW });
   assert.ok(live);

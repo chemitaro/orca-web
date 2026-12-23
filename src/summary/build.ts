@@ -1,5 +1,6 @@
 import type { OrchestrationExtras } from '../apex/extras.ts';
 import { agentMark, agentWorkingMode, findIssue } from '../inbox/classify.ts';
+import { subtitleOf } from '../state/agent-name.ts';
 import type { StateDocument } from '../state/model.ts';
 import { commandParentResolver } from './command-parent.ts';
 import type { WorktreeSummary, WorktreeSummaryDocument } from './model.ts';
@@ -44,6 +45,8 @@ export function buildWorktreeSummary(state: StateDocument, options: SummaryOptio
         : null;
     summary.agents.push({
       id: agent.id,
+      ...(agent.title.value === null ? {} : { name: agent.title.value }),
+      ...subtitleOf(agent.title.value, agent),
       mark,
       workingMode: agentWorkingMode(agent),
       agentType: agent.agentType.value,

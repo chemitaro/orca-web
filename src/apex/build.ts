@@ -1,4 +1,5 @@
 import { type AgentMark, agentMark, agentWorkingMode, findIssue } from '../inbox/classify.ts';
+import { subtitleOf } from '../state/agent-name.ts';
 import type { AgentState, StateDocument, WorkerState } from '../state/model.ts';
 import { type Bundle, isLiveDispatch, type LinkedMember, linkApexes, type Placement } from './bundles.ts';
 import { emptyExtras, type OrchestrationExtras } from './extras.ts';
@@ -306,7 +307,10 @@ function waitingMembersOf(members: readonly ApexMember[], agents: ReadonlyMap<st
   const result: ApexWaitingMember[] = [];
   for (const member of members) {
     const agent = agents.get(member.id);
-    if (agent && waitingMember(agent, now)) result.push({ id: member.id, title: member.title, mark: member.mark });
+    if (agent && waitingMember(agent, now)) {
+      const { id, title, subtitle, mark } = member;
+      result.push({ id, title, ...(subtitle === undefined ? {} : { subtitle }), mark });
+    }
   }
   return result;
 }
@@ -484,6 +488,7 @@ function memberEntry({ agent, parentId, depth }: LinkedMember): ApexMember {
     mark: agentMark(agent),
     agentType: agent.agentType.value,
     title: agent.title.value,
+    ...subtitleOf(agent.title.value, agent),
     worktreeId: agent.worktreeId,
     stateStartedAt: agent.stateStartedAt.value,
     model: agent.modelDisplay,
@@ -673,6 +678,7 @@ export function buildApexList(input: BuildApexListInput): ApexListDocument {
         agentType: agent.agentType.value,
         model: agent.modelDisplay,
         title: agent.title.value ?? where.worktree?.displayName.value ?? null,
+        ...subtitleOf(agent.title.value, agent),
         worktreeId: agent.worktreeId,
         project: where.project,
         issue: where.issue,
@@ -694,6 +700,7 @@ export function buildApexList(input: BuildApexListInput): ApexListDocument {
       agentType: agent.agentType.value,
       model: agent.modelDisplay,
       title: agent.title.value ?? where.worktree?.displayName.value ?? null,
+      ...subtitleOf(agent.title.value, agent),
       worktreeId: agent.worktreeId,
       worktreeName: where.worktree?.displayName.value ?? null,
       project: where.project,

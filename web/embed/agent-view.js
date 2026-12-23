@@ -1,5 +1,6 @@
 // エージェントの詳細とチャットの画面の組み立て（純粋な関数）。DOM に触らない。値は文字にして返し、HTML として解かない（描く側は textContent を使う）。
 import { formatValue, MISSING_LABELS } from '../view.js';
+import { nameText } from './agent-marks-view.js';
 
 export { MISSING_LABELS };
 
@@ -78,7 +79,7 @@ export function modelOf(state, agentId) {
 
 function agentLabel(agent, worktreeNames) {
   const type = agent.agentType?.value ?? '—';
-  const title = agent.title?.value;
+  const title = nameText(agent.title?.value, agent.conversationTitle?.value);
   return title ? `${type}：${title}` : `${type}（${worktreeNames.get(agent.worktreeId) ?? agent.worktreeId}）`;
 }
 
@@ -106,6 +107,9 @@ export function buildDetail(state, agentId, options = {}) {
   const started = formatValue(agent.stateStartedAt, options);
   const rows = [
     cellOf(agent.title, '題名', options),
+    ...(agent.conversationTitle?.value && agent.conversationTitle.value !== agent.title?.value
+      ? [cellOf(agent.conversationTitle, '会話の題名', options)]
+      : []),
     { label: 'worktree', text: worktreeNames.get(agent.worktreeId) ?? agent.worktreeId, note: null, href: null },
     cellOf(agent.agentType, '種類', options),
     {

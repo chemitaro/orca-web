@@ -17,6 +17,10 @@ export interface WorktreeSummary {
   counts: Record<AgentMark, number> & { total: number };
   agents: {
     id: string;
+    /** Orca が示す名前（状態の文書の title）。なければ鍵ごと省く。 */
+    name?: string;
+    /** 会話の題名。name と違うときだけある。 */
+    subtitle?: string;
     mark: AgentMark;
     workingMode: 'monitoring' | null;
     agentType: string | null;

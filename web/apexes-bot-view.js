@@ -22,8 +22,12 @@ export function botView(bot) {
   return { kind: 'chat', name, role, tip: full === null ? name : `${name}\n${full}` };
 }
 
-/** チームの節の Bot の小札（iss-00124 D-04）。名前だけ。 */
-export function botTagOf(name) {
+/**
+ * チームの節の Bot の小札（iss-00124 D-04）。名前だけ。行の名前（names）に同じ文字があれば出さない（null）。
+ * @param {unknown} name
+ * @param {unknown[]} [names] 行に出す名前と会話の題名
+ */
+export function botTagOf(name, names = []) {
   const value = botNameOf(name);
-  return value === null ? null : { kind: 'work', name: value, role: null, tip: value };
+  return value === null || names.includes(value) ? null : { kind: 'work', name: value, role: null, tip: value };
 }

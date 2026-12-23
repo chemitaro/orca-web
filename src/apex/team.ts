@@ -1,5 +1,6 @@
 // 頂点ごとのチームの節（R-01、D-01）。生きた辺と束のメンバーのエージェントと、束の Dispatch を重ねずに木にする。純粋な関数。
 import { agentMark } from '../inbox/classify.ts';
+import { subtitleOf } from '../state/agent-name.ts';
 import type { AgentState, TaskState, WorkerState } from '../state/model.ts';
 import { isLiveDispatch, type LinkedMember } from './bundles.ts';
 import type { ApexTeamNode, ApexTeamStatus } from './model.ts';
@@ -74,6 +75,7 @@ export function buildTeam(input: TeamInput): ApexTeamNode[] {
     const key = `agent:${agent.id}`;
     const dispatchId = agent.worker?.dispatchId ?? null;
     const task = agent.worker?.taskId == null ? undefined : tasks.get(agent.worker.taskId);
+    const title = task?.title.value ?? agent.title.value;
     if (dispatchId !== null) agentKeyOfDispatch.set(dispatchId, key);
     drafts.set(key, {
       node: {
@@ -83,7 +85,8 @@ export function buildTeam(input: TeamInput): ApexTeamNode[] {
         dispatchId,
         parentKey: null,
         depth: 0,
-        title: clip(task?.title.value ?? agent.title.value),
+        title: clip(title),
+        ...subtitleOf(title, agent),
         status: agentStatus(agent),
         createdAt: task?.createdAt.value ?? agent.sessionStartedAt.value ?? agent.stateStartedAt.value,
         completedAt: dispatchId === null ? null : (task?.completedAt.value ?? null),

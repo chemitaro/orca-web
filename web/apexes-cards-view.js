@@ -3,6 +3,8 @@
 // 答えは既存の /embed/agent のカードと送る欄だけを通る（F-01）。ここは押した後の行き先と下書きの文を決めるだけ。
 // 下書きは決めた型の文と識別子だけ（質問の本文は orca-web が拾わない）。
 
+import { nameText } from './embed/agent-marks-view.js';
+
 const MEMBER_LABELS = { blocked: '許可待ち', waiting: '入力待ち' };
 const QUESTION_LABELS = { ask: '質問（ask）', gate: '判断（gate）' };
 const QUESTION_ASKS = { ask: 'に答えてください。', gate: 'を決めてください。' };
@@ -52,7 +54,7 @@ export function buildApexCards(item) {
     const id = str(member?.id);
     const label = MEMBER_LABELS[member?.mark];
     if (!id || !label) continue;
-    const title = str(member.title) ?? UNTITLED;
+    const title = nameText(member.title, member.subtitle) ?? UNTITLED;
     cards.push({
       kind: 'member',
       key: `member:${id}`,

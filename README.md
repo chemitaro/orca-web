@@ -113,10 +113,11 @@ const res = await fetch('http://127.0.0.1:8791/api/worktrees/summary');
 const summary = await res.json();
 // summary.worktrees[i]: { id, path, branch, project: {id, name} | null, issue, main, counts, agents }
 // counts: { working, blocked, waiting, done, sleeping, unknown, total }
-// agents[j]: { id, mark, workingMode, agentType, since, detail, elapsedFrom, elapsedBasis, parent, startedAt }   detail は /embed/agent?id=… の道
+// agents[j]: { id, name?, subtitle?, mark, workingMode, agentType, since, detail, elapsedFrom, elapsedBasis, parent, startedAt }   detail は /embed/agent?id=… の道
 // parent: null | { id: string | null, worktreeId: string | null }
 ```
 
+- `name` は Orca が示す名前、`subtitle` はそれと違うときの会話の題名。どちらも値がなければ鍵ごと省く。名前はどのエージェントも同じ順で決める：作業の題名、Orca の表示名（`orca worktree ps` の `conversationName`）、タブの独自の題名、タブの題名。Bot の会話では Orca の表示名が Bot の名前になる（例：`name` が Bot の名前、`subtitle` が `Home`）。`/api/apexes`・`/api/monitor`・`/api/runs/<id>/tree` の題名にも同じ `subtitle` を添え、`/api/state` は `title` と `conversationTitle` を持つ。画面では `subtitle` を小さい字で添え、幅が足りなければ先に切る。稼働の印の部品は名前を `title` と読み上げの先頭に出す。
 - `mark` は `working`・`blocked`・`waiting`・`done`・`sleeping`（状態がなく、端末が復元待ち）・`unknown`（知らない値や欠け）。受け箱と同じ決め方。
 - `workingMode` は Orca の working の中の形。Orca が `state: working` かつ `workingMode: monitoring`（主エージェントの番は終わり、自分で起こしたシェルのコマンドや Monitor だけを待っている。Orca の画面では「バックグラウンドタスクを監視中」の脈の線の印）とするときだけ `"monitoring"`、ほかは null。`mark` は `working` のままで、`counts.working` に入る。`orca orchestration check --wait` で worker を待つ間は、Orca と同じくただの working。
 - `since` はその状態になった時刻（ISO 8601）。作業を終えてからの待ち時間の起点に使える。
@@ -126,7 +127,7 @@ const summary = await res.json();
   - 統括の引継ぎで Run の世代が進んだ後は、Orca が親を出している前の世代の root の task の子を、完了した子も含めて今の統括に結ぶ。同じ Run の今の世代の root の task の子が Orca で結ばれている親がちょうど1つに定まれば、そのエージェントを今の統括とする。
   - 今の世代の子がまだいないかタブが閉じたなどで統括が決まらない、統括が子自身、世代などの値が欠ける、Orca に接続できない、または `runs`・`tasks`・`workers`・`tabs`・`worktreePs` の読みが古い場合は Orca の親のまま。今の世代の子と入れ子の task の子も Orca の親のまま。
 - `startedAt` は状態が変わっても動かない開始の時刻（ISO 8601）。Orca の端末のタブの `firstStateStartedAt`（なければ状態の履歴の先頭）、それがない構造化 Chat などは orca-web が初めて見たときの状態の始まりの時刻（orca-web を立て直すと覚え直す）。どちらもなければ null。
-- 会話や連絡の本文、タブの題名、最後の一言は返さない。Orca に届かないときも 200 で、`stale` と `connection.state` で示す。
+- 会話や連絡の本文と最後の一言は返さない。Orca に届かないときも 200 で、`stale` と `connection.state` で示す。
 
 ### 「Orca で開く」のボタン
 

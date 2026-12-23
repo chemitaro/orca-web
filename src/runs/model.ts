@@ -14,6 +14,8 @@ export interface RunNode {
   dispatchId: string | null;
   taskId: string | null;
   title: string | null;
+  /** 作業者の会話の題名。title と違うときだけある。 */
+  subtitle?: string;
   issue: string | null;
   agentId: string | null;
   agentType: string | null;

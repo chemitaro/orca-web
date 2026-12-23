@@ -29,7 +29,8 @@ const byLabel = (detail: { rows: DetailRow[] } | null, label: string): DetailRow
 test('buildDetail は状態、種類、モデルと推論と意味、PR と CI、開く要求を作る', () => {
   const detail = buildDetail(expectedState, 'uuid-50:uuid-51', { formatTime: iso });
   assert.ok(detail);
-  assert.equal(detail.title, 'claude：text-5');
+  assert.equal(detail.title, 'claude：text-5（text-13）');
+  assert.equal(byLabel(detail, '会話の題名')?.text, 'text-13');
   assert.deepEqual(byLabel(detail, '種類'), { label: '種類', text: 'claude', note: null, href: null });
   assert.equal(byLabel(detail, '状態')?.text, 'working（2026-11-06T09:26:00.000Z から）');
   assert.equal(byLabel(detail, 'モデル')?.text, 'claude-opus-5-5（起動時の解決）');

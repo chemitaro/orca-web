@@ -561,6 +561,32 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* 名前と会話の題名（apexes-dom.js の fillName）。幅が足りなければ会話の題名が先に縮み、なくなってから名前が縮む。 */
+.has-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.has-sub > .name-main {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.has-sub > .name-sub {
+  flex: 0 99999 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 400;
+}
+
 .apexes-page .apex-link:hover .apex-title,
 .apexes-page .apex-link:focus-visible .apex-title {
   text-decoration: underline;
@@ -834,8 +860,11 @@ a {
 }
 
 /* 節の2行目の題名。1行に収め、入りきらなければ省略する（F-03）。 */
-.apexes-page .team-title {
+.apexes-page .team-title:not(.has-sub) {
   display: block;
+}
+
+.apexes-page .team-title {
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -953,8 +982,11 @@ a {
 }
 
 /* 節の2行目の題名。アイコンの幅だけ下げ、1行に収めて省略する（F-03）。 */
-.apexes-page .apex-live-title {
+.apexes-page .apex-live-title:not(.has-sub) {
   display: block;
+}
+
+.apexes-page .apex-live-title {
   min-width: 0;
   padding-left: 16px;
   overflow: hidden;
