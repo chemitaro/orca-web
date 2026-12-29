@@ -394,3 +394,25 @@ export function olderResult(state, response, requestedGeneration) {
   }
   return { chat: state, notice: `前のページを読めない：${errorLabel(body?.error ?? String(status))}` };
 }
+
+/** 外枠の引き出しを閉じてほしいという知らせ。種類だけで、会話や ID は載せない。 */
+const PORTAL_CLOSE_TYPE = 'orca-web:close';
+/** 外枠の画面のポート。宛先はいつも、今のホスト名の http のこのポート。 */
+const PORTAL_PORT = 8766;
+
+/**
+ * 外枠の引き出しに置いた枠（`portal=1`）だけで、枠の中の Escape を親へ知らせる。
+ * 枠の中のキーは別のオリジンの親に届かないため。窓で最後に受け、処理済み（preventDefault）・変換中
+ * （isComposing、keyCode 229）・押し続け・修飾キー付きの Escape は知らせない。
+ * @param {Window} win
+ */
+export function watchPortalEscape(win) {
+  if (new URLSearchParams(win.location.search).get('portal') !== '1' || win.parent === win) return;
+  const origin = `http://${win.location.hostname}:${PORTAL_PORT}`;
+  win.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return;
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    win.parent.postMessage({ type: PORTAL_CLOSE_TYPE }, origin);
+  });
+}

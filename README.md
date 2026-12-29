@@ -155,7 +155,7 @@ SpecDock の画面に1行のスクリプトを置く。スクリプトが自分�
 
 ### エージェントの詳細とチャット
 
-SpecDock の画面に iframe で置く。iframe の中は orca-web のオリジンなので、会話の API を同じオリジンで読む。
+SpecDock の画面やポータルの引き出しに iframe で置く。iframe の中は orca-web のオリジンなので、会話の API を同じオリジンで読む。
 
 ```html
 <iframe src="http://127.0.0.1:8791/embed/agent?id=<エージェントの id を URL の符号にしたもの>"
@@ -170,7 +170,15 @@ SpecDock の画面に iframe で置く。iframe の中は orca-web のオリジ�
 - 見た目は SpecDock のダッシュボードのデザインシステムに合わせる（`--ds-*`・`--sd-*` を先に使い、なければ SpecDock の app.css と同じ値。明暗の両方と `?theme=`）。会話の時刻は `elapsed.js` の短い形（now・5m・3h・2d）で、元の時刻は `title` にある。
 - 会話は、指示と返答の吹き出し、折り畳んだツール、Orca の知らせの行、質問のカード（次の節）。思考は出さない。画像と未知の部分は「表示できない」と示す。許可の確認（承認）はカードで出す（下の節）。読めないときは、空の会話ではなく理由を示す。
 - 会話の下に入力欄と送るボタンがある（次の節）。送信が止まっている、送る経路が確かめられない、宛先が送れない状態のときは、欄を止めて理由を1行で示す。
-- 置ける画面は `ORCA_WEB_READ_ORIGINS` のオリジンだけ（`frame-ancestors`）。
+- `/embed/agent` の `frame-ancestors` は、同じオリジン（指揮の画面）と `ORCA_WEB_READ_ORIGINS` のオリジンを許す。ポータルには次の条件でこの画面だけを許す。
+
+#### ポータルの引き出し
+
+`ORCA_WEB_TAILSCALE_IP` に IPv4 を設定し、`ORCA_WEB_READ_ORIGINS` を既定のままにすると、`http://<設定した IPv4>:8766` を埋め込み元に追加する。ローカルだけで起動する場合や、`ORCA_WEB_READ_ORIGINS` を明示した場合は追加しない。空欄を明示すると、同じオリジンだけが会話を埋め込める。
+
+この追加では、ポータルに「Orca で開く」のボタン単体や `/apexes` の埋め込み、API や部品の読み取り（CORS）を許さない。送信・承認の条件と、同じオリジンの親だけから下書きを受け取る条件も変わらない。
+
+親は引き出しを開くときに `/embed/agent?id=<一度だけ URL 符号化した id>&theme=light&portal=1` を読み込む（`theme=dark` も可）。`portal=1` は Esc の通知だけを有効にする。枠内で IME の変換中やほかの操作で処理済みの Esc を除き、`http://<枠と同じホスト名>:8766` の親へ `{type: "orca-web:close"}` だけを送る。親は送信元が表示中の iframe の `contentWindow` で、オリジンが `http://<同じホスト名>:8791`、通知がこの型のときだけ閉じる。
 
 会話の API：
 

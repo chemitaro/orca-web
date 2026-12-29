@@ -22,6 +22,8 @@ export interface AppConfig {
    * 空なら、どちらも許さない。
    */
   readOrigins: string[];
+  /** /embed/agent の埋め込みだけを許すポータル。読み取りの CORS には使わない。 */
+  portalFrameOrigin: string | null;
   settingsFile: string;
   sendsDir: string;
   orcaBin: string;
@@ -76,14 +78,17 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>> = p
     throw new ConfigError('ORCA_WEB_STALL_MINUTES: must be an integer from 1 to 1440');
   }
   const tailscaleIp = parseTailscaleIp(env.ORCA_WEB_TAILSCALE_IP);
+  const explicitOrigins = env.ORCA_WEB_READ_ORIGINS;
   const readOrigins =
-    env.ORCA_WEB_READ_ORIGINS === undefined
+    explicitOrigins === undefined
       ? [...DEFAULT_READ_ORIGINS, ...(tailscaleIp ? [`http://${tailscaleIp}:${SPECDOCK_PORT}`] : [])]
-      : parseOrigins(env.ORCA_WEB_READ_ORIGINS);
+      : parseOrigins(explicitOrigins);
   return {
     port,
     stallMinutes,
     readOrigins: [...new Set(readOrigins)],
+    // 空欄や試しの画面など、明示した許可リストには埋め込み先も自動で足さない。
+    portalFrameOrigin: tailscaleIp && explicitOrigins === undefined ? `http://${tailscaleIp}:8766` : null,
     sendsDir: env.ORCA_WEB_SENDS_DIR || path.join(homedir(), 'Library', 'Application Support', 'orca-web', 'sends'),
     settingsFile: env.ORCA_WEB_SETTINGS_FILE || DEFAULT_SETTINGS_FILE,
     orcaBin: env.ORCA_BIN || DEFAULT_ORCA_BIN,
