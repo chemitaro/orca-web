@@ -30,7 +30,16 @@ import {
   renderDetailModel,
 } from './agent-dom.js';
 import { watchWorktreeSummary } from './agent-marks.js';
-import { buildChat, buildDetail, errorLabel, initialChat, modelOf, olderResult, reduceChat } from './agent-view.js';
+import {
+  buildChat,
+  buildDetail,
+  errorLabel,
+  initialChat,
+  modelOf,
+  olderResult,
+  reduceChat,
+  watchPortalEscape,
+} from './agent-view.js';
 import {
   buildApprovalCard,
   createApprovalBoard,
@@ -65,6 +74,8 @@ const composeOn = !isComposeOff(params);
 if (isHeadCompact(params)) document.body.classList.add('head-compact');
 const theme = params.get('theme');
 if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+// 外枠の引き出し（portal=1）では、枠の中の未処理の Escape を親へ知らせる。
+watchPortalEscape(window);
 
 const els = {
   title: document.getElementById('title'),

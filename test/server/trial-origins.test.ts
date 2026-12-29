@@ -18,6 +18,7 @@ test('試しの環境の許しは47900だけ。拒否した書き込みは送信
     const token = tokens.issue().token;
     const server = createAppServer({
       readOrigins: config.readOrigins,
+      portalFrameOrigin: config.portalFrameOrigin,
       tokens,
       sendGuard: { log: () => {} },
       poller: {

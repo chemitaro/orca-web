@@ -63,6 +63,7 @@ const handler = createAppHandler({
   open: (request, address) => orca.openFrom(request, address),
   transcripts: { reader: transcriptReader, hub: transcriptHub },
   readOrigins: config.readOrigins,
+  portalFrameOrigin: config.portalFrameOrigin,
   extraHosts: config.extraHosts,
   health: () => ({ pid: process.pid, listeners: listeners?.status() ?? [] }),
 });

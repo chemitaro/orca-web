@@ -56,6 +56,8 @@ export interface AppOptions {
   tokens?: TokenStore;
   /** SpecDock の正確なオリジン。読み取りの CORS と、画面の frame-ancestors に使う。 */
   readOrigins?: readonly string[];
+  /** 検証済みの Tailscale の IP から設定で決めた /embed/agent 専用の埋め込み元。 */
+  portalFrameOrigin?: string | null;
   /** 受ける Host（`<名前>:<ポート>`）の追加。既定は、待ち受けのポートの `127.0.0.1` と `localhost`。 */
   extraHosts?: readonly string[];
   /**
@@ -134,13 +136,10 @@ export const OPEN_ERROR_STATUS: Record<OpenErrorCode, number> = {
   device_unknown: 503,
 };
 
-/**
- * 配るファイル（道 → web/ の中の固定のファイルと型）。利用者のパスを受けない。page は CSP を付ける画面。
- * frameSelf は、自分の画面（指揮の画面）にも埋め込ませる画面（frame-ancestors の先頭に 'self'）。
- */
-const STATIC_FILES: Readonly<
-  Record<string, { file: string; type: string; page?: 'index' | 'embed'; cors?: 'read'; frameSelf?: true }>
-> = {
+type Page = 'index' | 'embed' | 'agent';
+
+/** 配るファイル（道 → web/ の中の固定のファイルと型）。利用者のパスを受けない。page は CSP を付ける画面。 */
+const STATIC_FILES: Readonly<Record<string, { file: string; type: string; page?: Page; cors?: 'read' }>> = {
   // 最初の画面は指揮の画面（iss-00082 D-01）。/apexes は別名として残す。受け箱は /inbox。
   '/': { file: 'apexes.html', type: 'text/html; charset=utf-8', page: 'index' },
   '/index.html': { file: 'apexes.html', type: 'text/html; charset=utf-8', page: 'index' },
@@ -189,7 +188,7 @@ const STATIC_FILES: Readonly<
   // モデル・推論レベルの共有の札（iss-00114）。同じオリジンの画面と iframe だけが読む（CORS を付けない）。
   '/embed/model-chip.js': { file: 'embed/model-chip.js', type: 'text/javascript; charset=utf-8' },
   '/embed/model-chip.css': { file: 'embed/model-chip.css', type: 'text/css; charset=utf-8' },
-  '/embed/agent': { file: 'embed/agent.html', type: 'text/html; charset=utf-8', page: 'embed', frameSelf: true },
+  '/embed/agent': { file: 'embed/agent.html', type: 'text/html; charset=utf-8', page: 'agent' },
   '/embed/agent-frame.js': { file: 'embed/agent-frame.js', type: 'text/javascript; charset=utf-8' },
   '/embed/agent-view.js': { file: 'embed/agent-view.js', type: 'text/javascript; charset=utf-8' },
   '/embed/agent-dom.js': { file: 'embed/agent-dom.js', type: 'text/javascript; charset=utf-8' },
@@ -448,11 +447,8 @@ function parseOpenRequest(text: string): OpenRequest | null {
   return { worktree: parsed.worktree, agent: parsed.agent };
 }
 
-/**
- * 画面の CSP。埋め込みは SpecDock のオリジンだけに許す（なければ 'none'）。inline の script と style は許さない。
- * frameAncestors は、呼び手が画面ごとに決めた値（frameSelf の画面は 'self' を先頭に足した値）。
- */
-function pagePolicy(page: 'index' | 'embed', frameAncestors: string): string {
+/** 画面の CSP。埋め込み元は呼び手が画面ごとに決める。inline の script と style は許さない。 */
+function pagePolicy(page: Page, frameAncestors: string): string {
   const common = ["base-uri 'none'", `frame-ancestors ${frameAncestors}`];
   if (page === 'index') return ["default-src 'self'", "form-action 'self'", ...common].join('; ');
   return [
@@ -481,7 +477,7 @@ export function createAppHandler(options: AppOptions = {}): (req: IncomingMessag
     return { state, bundles: { extras, owners: bundleOwners, now } };
   }
   const frameAncestors = readOrigins.size > 0 ? [...readOrigins].join(' ') : "'none'";
-  const frameAncestorsWithSelf = ["'self'", ...readOrigins].join(' ');
+  const agentFrameAncestors = ["'self'", ...readOrigins, options.portalFrameOrigin].filter(Boolean).join(' ');
   const webDir = options.webDir ?? DEFAULT_WEB_DIR;
   const tokens = options.tokens ?? new TokenStore();
 
@@ -1030,7 +1026,7 @@ export function createAppHandler(options: AppOptions = {}): (req: IncomingMessag
     if (asset.page) {
       headers['content-security-policy'] = pagePolicy(
         asset.page,
-        asset.frameSelf ? frameAncestorsWithSelf : frameAncestors,
+        asset.page === 'agent' ? agentFrameAncestors : frameAncestors,
       );
       // no-referrer だと、Fetch の仕様では同じオリジンの POST の Origin が null になりうる（守りが拒む）。
       headers['referrer-policy'] = 'same-origin';
