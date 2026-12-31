@@ -384,7 +384,7 @@ test('監視用は同一オリジンの GET で取得済みの世代だけを使
   });
 });
 
-test('監視用は完了した頂点でも配下が稼働中なら残し、監視中の印と指揮画面の上限を共有する', async () => {
+test('監視用は完了した頂点でも配下が稼働中なら残し、監視中の印を共有し、稼働中の配下を上限なしで全部返す', async () => {
   const data = input({
     agents: [
       agent('root', {
@@ -392,8 +392,11 @@ test('監視用は完了した頂点でも配下が稼働中なら残し、監�
         state: fact('done'),
         modelDisplay: { model: 'raw-model', effort: 'raw-effort', fast: null, basis: 'current' },
       }),
-      ...Array.from({ length: 10 }, (_, i) =>
-        agent(`worker-${i}`, { parentPaneKey: fact('parent'), workingMode: fact('monitoring') }),
+      ...Array.from({ length: 25 }, (_, i) =>
+        agent(`worker-${i}`, {
+          parentPaneKey: fact('parent'),
+          ...(i === 24 ? { state: fact('blocked') } : { workingMode: fact('monitoring') }),
+        }),
       ),
     ],
   }).state;
@@ -417,7 +420,7 @@ test('監視用は完了した頂点でも配下が稼働中なら残し、監�
           model: string;
           effort: string;
           memberIds: string[];
-          team: { status: string; depth: number; effort: string | null }[];
+          team: { id: string; status: string; depth: number; effort: string | null; urgent: boolean }[];
         }[];
       }>();
       assert.equal(items.length, 1);
@@ -425,14 +428,19 @@ test('監視用は完了した頂点でも配下が稼働中なら残し、監�
       assert.ok(root);
       assert.equal(root.status, 'done');
       assert.equal(root.group, 'working');
-      assert.equal(root.working, 10);
-      assert.equal(root.team.length, 8);
+      assert.equal(root.working, 24);
+      assert.equal(root.team.length, 25);
       assert.equal(root.model, 'raw-model');
       assert.equal(root.effort, 'raw-effort');
-      assert.equal(root.memberIds.length, 10);
+      assert.equal(root.memberIds.length, 25);
       assert.equal(root.team[0]?.effort, null);
-      assert.equal(root.more, 2);
-      assert.ok(root.team.every((n) => n.status === 'monitoring' && n.depth === 1));
+      assert.equal(root.more, 0);
+      assert.ok(root.team.every((n) => n.depth === 1));
+      assert.equal(root.team.filter((n) => n.status === 'monitoring' && !n.urgent).length, 24);
+      assert.deepEqual(
+        root.team.filter((n) => n.urgent).map((n) => [n.id, n.status]),
+        [['worker-24', 'blocked']],
+      );
     },
   );
 });

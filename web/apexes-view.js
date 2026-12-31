@@ -237,7 +237,7 @@ function badgeLabels(badges) {
     .map((badge) => BADGE_LABELS[badge.kind](num(badge.count)));
 }
 
-function apexRow(item, now, selectedId = null) {
+function apexRow(item, now, selectedId = null, teamLimit = undefined) {
   const reasons = list(item.reasons);
   const counts = item.counts ?? {};
   const total = num(counts.total);
@@ -256,7 +256,12 @@ function apexRow(item, now, selectedId = null) {
     membersLabel: total > 0 ? `配下 ${total} のうち ${num(counts.working)} が作業中` : null,
     elapsed: formatElapsed(item.lastActivityAt, now, { clampFuture: true }),
     // 稼働中のメンバーの内訳の木（iss-00092）。対応が必要の印（iss-00097）の節も出す。どちらもなければ null。
-    live: buildLiveTeam(item.team, { now, members: list(item.members), attention: memberAttention(item) }),
+    live: buildLiveTeam(item.team, {
+      now,
+      limit: teamLimit,
+      members: list(item.members),
+      attention: memberAttention(item),
+    }),
   };
 }
 
@@ -325,7 +330,8 @@ function freshnessLines(doc, error) {
 /**
  * 頂点の一覧の文書から画面の内容を作る。
  * @param {any} doc /api/apexes の文書
- * @param {{ now: number, error?: string | null, selectedId?: string | null }} options
+ * @param {{ now: number, error?: string | null, selectedId?: string | null, teamLimit?: number }} options
+ *   teamLimit は稼働中の内訳の木の節の上限。省けば画面の既定（8）
  */
 export function buildApexesView(doc, options) {
   const items = list(doc.items);
@@ -336,7 +342,7 @@ export function buildApexesView(doc, options) {
         : items
             .filter((item) => displayGroup(item) === key)
             .sort(compareUnread)
-            .map((item) => apexRow(item, options.now, options.selectedId ?? null));
+            .map((item) => apexRow(item, options.now, options.selectedId ?? null, options.teamLimit));
     return { key, title: SECTION_LABELS[key], count: rows.length, collapsed: COLLAPSED.has(key), rows };
   });
   const counts = doc.counts ?? {};
